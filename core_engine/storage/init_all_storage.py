@@ -51,6 +51,16 @@ def init_db():
             last_ts BIGINT NOT NULL
         )
     """)
+    pipeline_conn.execute("""
+        CREATE TABLE IF NOT EXISTS job_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            job_name TEXT,
+            start_ts BIGINT,
+            end_ts BIGINT,
+            status TEXT,
+            message TEXT
+        )
+    """)
     pipeline_conn.commit()
     pipeline_conn.close()
 

@@ -13,3 +13,5 @@ uvicorn[standard]
 pydantic
 pyyaml
 requests
+pytest
+requests-mock
