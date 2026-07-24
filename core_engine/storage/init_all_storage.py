@@ -19,6 +19,8 @@ def init_db():
     duck_conn.execute("""
         CREATE TABLE IF NOT EXISTS features_m1 (
             ts BIGINT PRIMARY KEY,
+            rsi_14 DOUBLE,
+            ema_20 DOUBLE,
             FOREIGN KEY(ts) REFERENCES raw_ohlcv_m1(ts)
         )
     """)
@@ -30,15 +32,11 @@ def init_db():
         )
     """)
     duck_conn.execute("""
-        CREATE TABLE IF NOT EXISTS labels_h1 (
-            h1_ts BIGINT PRIMARY KEY,
-            open DOUBLE,
-            high DOUBLE,
-            low DOUBLE,
-            close DOUBLE,
-            volume DOUBLE,
+        CREATE TABLE IF NOT EXISTS labels_m1 (
+            ts BIGINT PRIMARY KEY,
+            pct_change DOUBLE,
             direction TEXT,
-            pct_change DOUBLE
+            FOREIGN KEY(ts) REFERENCES raw_ohlcv_m1(ts)
         )
     """)
 
