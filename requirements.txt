@@ -1,0 +1,15 @@
+duckdb
+polars
+lightgbm
+xgboost
+catboost
+scikit-learn
+statsmodels
+optuna
+filelock
+apscheduler
+fastapi
+uvicorn[standard]
+pydantic
+pyyaml
+requests

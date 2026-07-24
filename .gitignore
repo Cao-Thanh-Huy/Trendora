@@ -1,0 +1,13 @@
+.env
+__pycache__/
+*.pyc
+data/*.duckdb
+data/*.db
+data/*.lock
+data/*.db-wal
+data/*.db-shm
+node_modules/
+webapp/node_modules/
+webapp/dist/
+.vite-temp/
+data/
