@@ -1,10 +1,11 @@
 import React from 'react';
+import Card from '../components/Card';
 
 const Models = () => {
   return (
-    <div className="p-6">
-      <h1 className="text-3xl font-bold">Models</h1>
-    </div>
+    <Card title="Models">
+      <p className="text-slate-600">Content for Models goes here.</p>
+    </Card>
   );
 };
 

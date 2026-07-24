@@ -1,10 +1,11 @@
 import React from 'react';
+import Card from '../components/Card';
 
 const Backtest = () => {
   return (
-    <div className="p-6">
-      <h1 className="text-3xl font-bold">Backtest</h1>
-    </div>
+    <Card title="Backtest">
+      <p className="text-slate-600">Content for Backtest goes here.</p>
+    </Card>
   );
 };
 

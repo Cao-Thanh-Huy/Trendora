@@ -1,10 +1,11 @@
 import React from 'react';
+import Card from '../components/Card';
 
 const DataHub = () => {
   return (
-    <div className="p-6">
-      <h1 className="text-3xl font-bold">DataHub</h1>
-    </div>
+    <Card title="DataHub">
+      <p className="text-slate-600">Content for DataHub goes here.</p>
+    </Card>
   );
 };
 

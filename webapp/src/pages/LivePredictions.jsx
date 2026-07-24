@@ -1,10 +1,11 @@
 import React from 'react';
+import Card from '../components/Card';
 
 const LivePredictions = () => {
   return (
-    <div className="p-6">
-      <h1 className="text-3xl font-bold">Live Predictions</h1>
-    </div>
+    <Card title="Live Predictions">
+      <p className="text-slate-600">Content for Live Predictions goes here.</p>
+    </Card>
   );
 };
 

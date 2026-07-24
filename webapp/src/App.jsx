@@ -1,5 +1,6 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import TopHeader from './components/TopHeader';
 import Sidebar from './components/Sidebar';
 import Dashboard from './pages/Dashboard';
 import DataHub from './pages/DataHub';
@@ -14,9 +15,10 @@ import JobsLogs from './pages/JobsLogs';
 function App() {
   return (
     <BrowserRouter>
-      <div className="flex min-h-screen bg-gray-100 text-gray-900">
+      <TopHeader />
+      <div className="flex pt-16">
         <Sidebar />
-        <div className="flex-1 overflow-auto">
+        <main className="flex-1 ml-64 p-8">
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/datahub" element={<DataHub />} />
@@ -28,7 +30,7 @@ function App() {
             <Route path="/aggregator" element={<AggregatorConfig />} />
             <Route path="/jobs" element={<JobsLogs />} />
           </Routes>
-        </div>
+        </main>
       </div>
     </BrowserRouter>
   );
