@@ -2,11 +2,11 @@ import time
 import os
 import logging
 from typing import List, Dict, Any
-import duckdb
 from filelock import FileLock
 
 from core_engine.connectors.okx_client import fetch_okx_candles
 from core_engine.storage.sqlite_conn import get_sqlite_conn
+from core_engine.storage.duckdb_conn import get_duckdb_conn
 
 logger = logging.getLogger(__name__)
 
@@ -46,8 +46,7 @@ def save_candles_to_duckdb(candles: List[Dict[str, Any]]):
     if not candles:
         return
     
-    os.makedirs(os.path.dirname(DUCKDB_PATH), exist_ok=True)
-    conn = duckdb.connect(DUCKDB_PATH)
+    conn = get_duckdb_conn()
     
     # ON CONFLICT DO NOTHING requires DuckDB >= 0.10.0 and proper syntax
     # Since we defined ts as PRIMARY KEY in init_all_storage.py, we can use INSERT OR IGNORE or INSERT ... ON CONFLICT
@@ -63,8 +62,6 @@ def save_candles_to_duckdb(candles: List[Dict[str, Any]]):
     except Exception as e:
         conn.execute("ROLLBACK")
         raise e
-    finally:
-        conn.close()
 
 def ingest_new_candles():
     start_time = int(time.time() * 1000)

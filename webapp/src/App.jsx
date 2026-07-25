@@ -6,6 +6,7 @@ import Dashboard from './pages/Dashboard';
 import DataHub from './pages/DataHub';
 import FeatureSelector from './pages/FeatureSelector';
 import Models from './pages/Models';
+import ModelDetail from './pages/ModelDetail';
 import ModelMetrics from './pages/ModelMetrics';
 import Backtest from './pages/Backtest';
 import LivePredictions from './pages/LivePredictions';
@@ -24,6 +25,7 @@ function App() {
             <Route path="/datahub" element={<DataHub />} />
             <Route path="/feature-selector" element={<FeatureSelector />} />
             <Route path="/models" element={<Models />} />
+            <Route path="/models/:id" element={<ModelDetail />} />
             <Route path="/metrics" element={<ModelMetrics />} />
             <Route path="/backtest" element={<Backtest />} />
             <Route path="/live" element={<LivePredictions />} />

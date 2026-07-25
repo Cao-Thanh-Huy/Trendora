@@ -20,8 +20,9 @@ def compute_features_m1():
     latest_json = max(json_files, key=os.path.getmtime)
     
     with open(latest_json, 'r') as f:
-        feature_list = json.load(f)
+        feature_data = json.load(f)
         
+    feature_list = feature_data.get("features", feature_data) if isinstance(feature_data, dict) else feature_data
     exprs = parse_feature_json(feature_list)
     
     query = "SELECT * FROM raw_ohlcv_m1 ORDER BY ts ASC"
@@ -72,6 +73,39 @@ def compute_labels_m1():
                 direction = excluded.direction
         """)
 
-def compute_experimental_feature(feature_name: str):
+def compute_experimental_feature(feature_name: str, indicator: str, params: dict, replace_existing: bool = False):
     conn = get_duckdb_conn()
-    pass
+    
+    # Check if exists
+    exist = conn.execute("SELECT 1 FROM features_experimental WHERE feature_name = ? LIMIT 1", (feature_name,)).fetchone()
+    if exist and not replace_existing:
+        return "exists_and_no_replace"
+        
+    query = "SELECT * FROM raw_ohlcv_m1 ORDER BY ts ASC"
+    df_raw = conn.execute(query).pl()
+    if len(df_raw) == 0:
+        raise ValueError("No raw data available")
+        
+    from core_engine.indicators.builder import parse_feature_json
+    exprs = parse_feature_json([{"name": feature_name, "fn": indicator, "params": params}])
+    
+    df_new = df_raw.with_columns(exprs)
+    
+    # Check for nulls (User constraint)
+    null_count = df_new.select(pl.col(feature_name).is_null().sum()).item()
+    if null_count > 0:
+        raise ValueError(f"Indicator computation resulted in {null_count} null values. Check history length.")
+        
+    df_insert = df_new.select(["ts", feature_name])
+    
+    # Insert (delete old first if replace)
+    if exist and replace_existing:
+        conn.execute("DELETE FROM features_experimental WHERE feature_name = ?", (feature_name,))
+        
+    # Unpivot directly for insert
+    for row in df_insert.iter_rows(named=True):
+        conn.execute(
+            "INSERT INTO features_experimental (ts, feature_name, value) VALUES (?, ?, ?)",
+            (row["ts"], feature_name, row[feature_name])
+        )
+    return "success"

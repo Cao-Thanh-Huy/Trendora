@@ -12,6 +12,8 @@ from core_engine.storage.duckdb_conn import get_duckdb_conn
 from core_engine.storage.sqlite_conn import get_sqlite_conn
 from core_engine.connectors.ingest import ingest_new_candles
 from core_engine.datahub.compute_features import compute_features_m1, compute_labels_m1, compute_experimental_feature
+from core_engine.predict.predict_service import run_predict
+from core_engine.models.lightgbm_model import train_model
 from pydantic import BaseModel
 
 def run_pipeline_job():
@@ -19,6 +21,7 @@ def run_pipeline_job():
         ingest_new_candles()
         compute_features_m1()
         compute_labels_m1()
+        run_predict()
     except Exception as e:
         print(f"Pipeline job failed: {e}", file=sys.stderr)
         traceback.print_exc(file=sys.stderr)
@@ -63,34 +66,60 @@ async def trigger_okx_ingest(background_tasks: BackgroundTasks):
     background_tasks.add_task(run_pipeline_job)
     return {"status": "Job triggered"}
 
-@app.get("/api/data/raw-ohlcv")
-async def get_raw_ohlcv():
+@app.get("/api/datahub/tables/{table_name}")
+async def get_datahub_table(table_name: str):
+    valid_tables = ["raw_ohlcv_m1", "features_m1", "labels_m1", "features_experimental"]
+    if table_name not in valid_tables:
+        raise HTTPException(status_code=400, detail="Invalid table name")
+    
     try:
         conn = get_duckdb_conn()
-        query = """
-            SELECT r.ts, r.open, r.high, r.low, r.close, r.volume, 
-                   f.rsi_14, f.ema_20, 
-                   l.direction, l.pct_change 
-            FROM raw_ohlcv_m1 r 
-            LEFT JOIN features_m1 f ON r.ts = f.ts 
-            LEFT JOIN labels_m1 l ON r.ts = l.ts 
-            ORDER BY r.ts DESC LIMIT 100
-        """
-        res = conn.execute(query).fetchall()
-        # Convert to list of dicts
-        candles = [{"ts": r[0], "open": r[1], "high": r[2], "low": r[3], "close": r[4], "volume": r[5], "rsi_14": r[6], "ema_20": r[7], "direction": r[8], "pct_change": r[9]} for r in res]
-        return {"data": candles}
+        if table_name == "features_experimental":
+            query = """
+                SELECT * FROM (
+                    PIVOT features_experimental ON feature_name USING first(value) GROUP BY ts
+                ) ORDER BY ts DESC LIMIT 100
+            """
+        else:
+            query = f"SELECT * FROM {table_name} ORDER BY ts DESC LIMIT 100"
+            
+        df = conn.execute(query).pl()
+        data = df.to_dicts()
+        import math
+        for row in data:
+            for k, v in row.items():
+                if isinstance(v, float) and math.isnan(v):
+                    row[k] = None
+        return {"data": data}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 class ExperimentalFeatureRequest(BaseModel):
     feature_name: str
+    indicator: str
+    params: dict
+    replace_existing: bool = False
 
 @app.post("/api/features/experimental")
-async def compute_experimental(request: ExperimentalFeatureRequest):
+async def add_experimental_feature(request: ExperimentalFeatureRequest):
     try:
-        compute_experimental_feature(request.feature_name)
+        result = compute_experimental_feature(
+            request.feature_name, request.indicator, request.params, request.replace_existing
+        )
+        if result == "exists_and_no_replace":
+            raise HTTPException(status_code=409, detail="Feature already exists. Replace?")
         return {"status": "success", "feature": request.feature_name}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.delete("/api/features/experimental/{feature_name}")
+async def delete_experimental_feature(feature_name: str):
+    try:
+        conn = get_duckdb_conn()
+        conn.execute("DELETE FROM features_experimental WHERE feature_name = ?", (feature_name,))
+        return {"status": "success"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -107,4 +136,71 @@ async def get_jobs_logs():
         return {"data": logs}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/dashboard/final_signal")
+async def get_final_signal():
+    sqlite_path = os.path.join(os.path.dirname(__file__), '../data/registry.db')
+    try:
+        conn = get_sqlite_conn(sqlite_path)
+        cursor = conn.cursor()
+        cursor.execute("SELECT prediction, confidence, timestamp FROM predictions_raw ORDER BY timestamp DESC LIMIT 1")
+        row = cursor.fetchone()
+        conn.close()
+        if not row:
+            return {"direction": "flat", "confidence": 0.0, "timestamp": 0}
+        direction = row[0]
+        confidence = row[1]
+        timestamp = row[2]
+        return {"direction": direction, "confidence": confidence, "timestamp": timestamp}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/models")
+async def get_models():
+    sqlite_path = os.path.join(os.path.dirname(__file__), '../data/registry.db')
+    try:
+        conn = get_sqlite_conn(sqlite_path)
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, status, last_trained, best_params_json, metrics_json, artifact_path FROM models")
+        rows = cursor.fetchall()
+        conn.close()
+        models = []
+        for r in rows:
+            models.append({
+                "id": r[0],
+                "status": r[1],
+                "last_trained": r[2],
+                "best_params_json": r[3],
+                "metrics_json": r[4],
+                "artifact_path": r[5]
+            })
+        return {"data": models}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/predictions/history")
+async def get_predictions_history():
+    sqlite_path = os.path.join(os.path.dirname(__file__), '../data/registry.db')
+    try:
+        conn = get_sqlite_conn(sqlite_path)
+        cursor = conn.cursor()
+        cursor.execute("SELECT timestamp, model_id, prediction, confidence FROM predictions_raw ORDER BY timestamp DESC LIMIT 100")
+        rows = cursor.fetchall()
+        conn.close()
+        predictions = []
+        for r in rows:
+            predictions.append({
+                "timestamp": r[0],
+                "model_id": r[1],
+                "prediction": r[2],
+                "confidence": r[3]
+            })
+        return {"data": predictions}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/models/train")
+async def trigger_model_train(background_tasks: BackgroundTasks):
+    background_tasks.add_task(train_model)
+    return {"status": "Job triggered"}
 

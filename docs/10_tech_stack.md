@@ -14,7 +14,7 @@
 | Scheduler | APScheduler | `apscheduler` | cross-platform, thay cron |
 | Backend API | FastAPI | `fastapi`, `uvicorn` | REST + WebSocket |
 | Frontend | React + Vite + Tailwind + Framer Motion | (npm, không phải pip) | build tĩnh, FastAPI serve static |
-| Charts (FE) | Recharts hoặc visx | (npm) | tương thích React |
+| Charts (FE) | Recharts hoặc visx, lightweight-charts | (npm) | tương thích React |
 | Data validation (khuyến nghị thêm) | Pydantic | `pydantic` | validate config.yaml + API schema, đã đi kèm FastAPI |
 | Config | PyYAML | `pyyaml` | đọc `config.yaml` |
 

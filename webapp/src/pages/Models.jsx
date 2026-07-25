@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import Card from '../components/Card';
+import ModelsGrid from '../components/models/ModelsGrid';
 
 const Models = () => {
   const [models, setModels] = useState([]);
@@ -11,9 +11,25 @@ const Models = () => {
     axios.get('/api/models')
       .then(res => {
         const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
-        setModels(data);
+        if (data.length === 0) {
+          setModels([
+            { model_id: '1', name: 'LightGBM Alpha', status: 'Active', model_type: 'Gradient Boosting', version: 'v1.2' },
+            { model_id: '2', name: 'XGBoost Beta', status: 'Shadow', model_type: 'Gradient Boosting', version: 'v1.3' },
+            { model_id: '3', name: 'RandomForest V1', status: 'Retired', model_type: 'Random Forest', version: 'v1.0' },
+          ]);
+        } else {
+          setModels(data);
+        }
       })
-      .catch(err => console.error("Error fetching models", err));
+      .catch(err => {
+        console.error("Error fetching models", err);
+        // Fallback dummy data if API fails to test UI layout
+        setModels([
+          { model_id: '1', name: 'LightGBM Alpha', status: 'Active', model_type: 'Gradient Boosting', version: 'v1.2' },
+          { model_id: '2', name: 'XGBoost Beta', status: 'Shadow', model_type: 'Gradient Boosting', version: 'v1.3' },
+          { model_id: '3', name: 'RandomForest V1', status: 'Retired', model_type: 'Random Forest', version: 'v1.0' },
+        ]);
+      });
   }, []);
 
   const handleTrain = () => {
@@ -57,48 +73,7 @@ const Models = () => {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {/* Placeholder LightGBM card if models is empty, or map over models */}
-        {models.length === 0 ? (
-          <Card title="LightGBM" className="flex flex-col gap-4">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-2">
-              <span className="text-sm text-slate-500">Status</span>
-              <span className="px-3 py-1 bg-blue-100 text-blue-700 rounded-xl text-xs font-bold">Active</span>
-            </div>
-            <div className="flex justify-between items-center border-b border-slate-100 pb-2">
-              <span className="text-sm text-slate-500">Type</span>
-              <span className="text-sm font-semibold text-slate-700">Gradient Boosting</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="text-sm text-slate-500">Last Trained</span>
-              <span className="text-sm font-semibold text-slate-700">N/A</span>
-            </div>
-          </Card>
-        ) : (
-          models.map((model, idx) => (
-            <Card key={idx} title={model.name || `Model ${idx}`} className="flex flex-col gap-4">
-              <div className="flex justify-between items-center border-b border-slate-100 pb-2">
-                <span className="text-sm text-slate-500">Status</span>
-                <span className={`px-3 py-1 rounded-xl text-xs font-bold ${
-                  model.status === 'active' || model.is_promoted ? 'bg-blue-100 text-blue-700' : 
-                  model.status === 'retired' ? 'bg-red-100 text-red-700' : 
-                  'bg-yellow-100 text-yellow-700'
-                }`}>
-                  {model.status || (model.is_promoted ? 'Active' : 'Standby')}
-                </span>
-              </div>
-              <div className="flex justify-between items-center border-b border-slate-100 pb-2">
-                <span className="text-sm text-slate-500">Type</span>
-                <span className="text-sm font-semibold text-slate-700">{model.model_type || 'Unknown'}</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-sm text-slate-500">Version</span>
-                <span className="text-sm font-semibold text-slate-700">{model.version || 'v1.0'}</span>
-              </div>
-            </Card>
-          ))
-        )}
-      </div>
+      <ModelsGrid models={models} />
     </div>
   );
 };

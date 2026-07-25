@@ -34,9 +34,9 @@ def run_feature_selection_study(n_trials=10):
     
     feature_list = []
     if best_params.get("use_rsi"):
-        feature_list.append({"name": "rsi", "params": {"window": best_params.get("rsi_window")}})
+        feature_list.append({"name": "rsi", "fn": "rsi", "params": {"window": best_params.get("rsi_window")}})
     if best_params.get("use_ema"):
-        feature_list.append({"name": "ema", "params": {"window": best_params.get("ema_window")}})
+        feature_list.append({"name": "ema", "fn": "ema", "params": {"fast": 10, "slow": best_params.get("ema_window")}})
         
     version = int(datetime.now().timestamp())
     feature_set = {

@@ -66,6 +66,16 @@ def init_db():
     registry_db_path = os.path.join(os.path.dirname(__file__), '../../data/registry.db')
     registry_conn = get_sqlite_conn(registry_db_path)
     registry_conn.execute("""
+        CREATE TABLE IF NOT EXISTS models (
+            id TEXT PRIMARY KEY,
+            status TEXT,
+            last_trained BIGINT,
+            best_params_json TEXT,
+            metrics_json TEXT,
+            artifact_path TEXT
+        )
+    """)
+    registry_conn.execute("""
         CREATE TABLE IF NOT EXISTS predictions_raw (
             timestamp BIGINT,
             model_id TEXT,
