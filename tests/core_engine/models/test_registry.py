@@ -125,3 +125,55 @@ def test_enforce_model_retention():
     assert rows["lightgbm_v2"] == "active"
     assert rows["lightgbm_v3"] == "active"
     assert rows["lightgbm_v4"] == "active"
+
+def test_force_promote_model():
+    from core_engine.models.registry import force_promote_model
+    # Create models for testing force promote
+    m1 = ModelMetadata(
+        id="xgboost_v1",
+        status="active",
+        last_trained=1700000000,
+        best_params_json="{}",
+        metrics_json="{}",
+        artifact_path=""
+    )
+    m2 = ModelMetadata(
+        id="xgboost_v2",
+        status="retired",
+        last_trained=1700000001,
+        best_params_json="{}",
+        metrics_json="{}",
+        artifact_path=""
+    )
+    save_model_metadata(m1)
+    save_model_metadata(m2)
+    
+    # Try to force promote xgboost_v2
+    force_promote_model("xgboost_v2")
+    
+    db_path = os.path.join(os.path.dirname(__file__), '../../../data/registry.db')
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, status FROM models WHERE id LIKE 'xgboost_v%'")
+    rows = dict(cursor.fetchall())
+    conn.close()
+    
+    assert rows["xgboost_v1"] == "retired"
+    assert rows["xgboost_v2"] == "active"
+    
+    # Check promotion log
+    logs = get_promotion_logs(model_id="xgboost_v2")
+    assert len(logs) >= 1
+    assert logs[0].reason == "manual_rollback"
+    assert logs[0].status == "PROMOTED"
+
+def test_force_promote_model_already_active():
+    from core_engine.models.registry import force_promote_model
+    # Try to force promote the active one, should raise ValueError
+    with pytest.raises(ValueError, match="is already active"):
+        force_promote_model("xgboost_v2")
+
+def test_force_promote_model_not_found():
+    from core_engine.models.registry import force_promote_model
+    with pytest.raises(ValueError, match="not found"):
+        force_promote_model("nonexistent_v1")

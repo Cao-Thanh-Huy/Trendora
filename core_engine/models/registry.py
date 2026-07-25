@@ -316,3 +316,53 @@ def enforce_model_retention(algorithm_prefix: str, max_retained: int = 3):
         to_retire = matching_models[max_retained:]
         for m in to_retire:
             update_model_status(m.id, "retired")
+
+def force_promote_model(model_id: str):
+    import uuid
+    import time
+    from datetime import datetime
+    
+    with FileLock(LOCK_PATH, timeout=30):
+        conn = get_sqlite_conn(REGISTRY_DB_PATH)
+        cursor = conn.cursor()
+        
+        # 1. Look up target model
+        cursor.execute("SELECT id, status FROM models WHERE id = ?", (model_id,))
+        row = cursor.fetchone()
+        if not row:
+            conn.close()
+            raise ValueError(f"Model {model_id} not found.")
+            
+        target_status = row[1]
+        if target_status.lower() == 'active':
+            conn.close()
+            raise ValueError(f"Model {model_id} is already active.")
+            
+        # 2. Extract prefix
+        prefix = model_id.split('_v')[0] if '_v' in model_id else model_id.rsplit('_', 1)[0]
+        
+        # 3. Find currently active model(s) for that prefix
+        cursor.execute("SELECT id FROM models WHERE id LIKE ? AND LOWER(status) = 'active'", (f"{prefix}%",))
+        active_rows = cursor.fetchall()
+        
+        # 4. Retire currently active model(s) for the prefix
+        for a_row in active_rows:
+            a_id = a_row[0]
+            if a_id != model_id:
+                cursor.execute("UPDATE models SET status = 'retired' WHERE id = ?", (a_id,))
+                
+        # 5. Activate target model
+        cursor.execute("UPDATE models SET status = 'active' WHERE id = ?", (model_id,))
+        
+        # 6. Log promotion decision
+        log_id = str(uuid.uuid4())
+        date_str = datetime.now().strftime("%Y-%m-%d")
+        timestamp = int(time.time())
+        
+        cursor.execute("""
+            INSERT INTO promotion_logs (id, model_id, date, status, reason, win_rate_old, win_rate_new, improvement_pct, warning, timestamp)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (log_id, model_id, date_str, "PROMOTED", "manual_rollback", 0.0, 0.0, 0.0, 0, timestamp))
+        
+        conn.commit()
+        conn.close()

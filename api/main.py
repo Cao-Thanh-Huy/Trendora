@@ -294,6 +294,17 @@ async def get_train_status():
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.post("/api/models/{model_id}/force_promote")
+async def force_promote_model_endpoint(model_id: str):
+    from core_engine.models.registry import force_promote_model
+    try:
+        force_promote_model(model_id)
+        return {"status": "success", "message": f"Model {model_id} has been force promoted to active."}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @app.get("/api/models/metrics_comparison")
 async def get_metrics_comparison():
     sqlite_path = os.path.join(os.path.dirname(__file__), '../data/registry.db')
