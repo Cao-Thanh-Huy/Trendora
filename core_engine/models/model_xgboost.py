@@ -5,6 +5,7 @@ import joblib
 import pandas as pd
 import polars as pl
 import optuna
+import numpy as np
 from typing import Optional
 
 from core_engine.storage.duckdb_conn import get_duckdb_conn
@@ -50,7 +51,7 @@ def objective(trial):
     preds = model.predict(X_test)
     
     rev_direction_map = {1: "up", 0: "down", 2: "flat"}
-    preds_str = [rev_direction_map.get(p, "flat") for p in preds]
+    preds_str = [rev_direction_map.get(int(np.ravel(p)[0]), "flat") for p in preds]
     preds_series = pl.Series("predictions", preds_str)
     
     # We evaluate and return combined score
@@ -85,7 +86,7 @@ def train_model():
     preds = model.predict(X)
     
     rev_direction_map = {1: "up", 0: "down", 2: "flat"}
-    preds_str = [rev_direction_map.get(p, "flat") for p in preds]
+    preds_str = [rev_direction_map.get(int(np.ravel(p)[0]), "flat") for p in preds]
     preds_series = pl.Series("predictions", preds_str)
     
     metrics = evaluate(preds_series, df["direction"], df["close"])
@@ -111,7 +112,8 @@ class XGBoostWrapper:
         
     def predict(self, row: dict) -> tuple[str, float]:
         df = pd.DataFrame([row])
-        pred = self.model.predict(df)[0]
+        pred_raw = self.model.predict(df)
+        pred = int(np.ravel(pred_raw)[0])
         probs = self.model.predict_proba(df)[0]
         confidence = float(max(probs))
         

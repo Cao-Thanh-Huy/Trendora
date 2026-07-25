@@ -31,9 +31,14 @@ SKLEARN_LIKE_WRAPPERS = [
     (0, "DOWN"),
     (2, "FLAT"),
 ])
-def test_sklearn_like_wrappers_predict_uppercase(wrapper_cls, name, pred_class, expected_dir):
+@pytest.mark.parametrize("format_fn", [
+    lambda c: np.array([[c]]),  # 2D numpy array (CatBoost shape)
+    lambda c: np.array([c]),   # 1D numpy array (sklearn/lgbm/xgb shape)
+    lambda c: [c],             # list format
+])
+def test_sklearn_like_wrappers_predict_uppercase(wrapper_cls, name, pred_class, expected_dir, format_fn):
     mock_model = MagicMock()
-    mock_model.predict.return_value = [pred_class]
+    mock_model.predict.return_value = format_fn(pred_class)
     mock_model.predict_proba.return_value = [[0.2, 0.7, 0.1]]
 
     with patch("joblib.load", return_value=mock_model):
@@ -48,9 +53,14 @@ def test_sklearn_like_wrappers_predict_uppercase(wrapper_cls, name, pred_class, 
     (0, "DOWN"),
     (2, "FLAT"),
 ])
-def test_ridge_wrapper_predict_uppercase(pred_class, expected_dir):
+@pytest.mark.parametrize("format_fn", [
+    lambda c: np.array([[c]]),  # 2D numpy array
+    lambda c: np.array([c]),   # 1D numpy array
+    lambda c: [c],             # list format
+])
+def test_ridge_wrapper_predict_uppercase(pred_class, expected_dir, format_fn):
     mock_model = MagicMock()
-    mock_model.predict.return_value = [pred_class]
+    mock_model.predict.return_value = format_fn(pred_class)
     mock_model.decision_function.return_value = np.array([[0.1, 0.8, 0.1]])
 
     with patch("joblib.load", return_value=mock_model):
