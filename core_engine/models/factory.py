@@ -16,6 +16,10 @@ class ModelFactory:
     }
 
     @classmethod
+    def get_all_prefixes(cls):
+        return list(cls._registry.keys())
+
+    @classmethod
     def get_wrapper(cls, model_id: str, artifact_path: str):
         prefix = model_id.split("_")[0]
         if prefix not in cls._registry:
@@ -26,3 +30,8 @@ class ModelFactory:
         wrapper_class = getattr(module, class_name)
 
         return wrapper_class(artifact_path)
+
+
+def get_all_prefixes():
+    return ModelFactory.get_all_prefixes()
+

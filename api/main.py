@@ -15,7 +15,9 @@ from core_engine.connectors.ingest import ingest_new_candles
 from core_engine.datahub.compute_features import compute_features_m1, compute_labels_m1, compute_experimental_feature
 from core_engine.predict.predict_service import run_predict
 from core_engine.models.trainer import run_train_all_job, train_all_models
+from core_engine.jobs.weekly_pipeline import run_weekly_pipeline
 from pydantic import BaseModel
+
 
 class ConnectionManager:
     def __init__(self):
@@ -74,6 +76,7 @@ async def lifespan(app: FastAPI):
         print("Database initialized successfully.")
         
         scheduler.add_job(run_pipeline_job, 'cron', minute=0)
+        scheduler.add_job(run_weekly_pipeline, 'cron', day_of_week='sun', hour=0, minute=0, id="run_weekly_pipeline", replace_existing=True)
         scheduler.start()
         print("Scheduler started.")
     except Exception as e:
