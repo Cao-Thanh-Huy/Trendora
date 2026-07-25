@@ -23,6 +23,38 @@ def update_status(status_dict):
     with open(TRAIN_STATUS_PATH, 'w', encoding='utf-8') as f:
         json.dump(status_dict, f, indent=4)
 
+def calculate_class_weights():
+    from core_engine.storage.duckdb_conn import get_duckdb_conn
+    try:
+        duck_conn = get_duckdb_conn()
+        query = """
+            SELECT l.direction, count(*) as c
+            FROM features_m1 f
+            JOIN labels_m1 l ON f.ts = l.ts
+            JOIN raw_ohlcv_m1 r ON f.ts = r.ts
+            GROUP BY l.direction
+        """
+        df = duck_conn.execute(query).df()
+        counts = df.set_index('direction')['c'].to_dict()
+        
+        count_0 = counts.get('down', 1)
+        count_1 = counts.get('up', 1)
+        count_2 = counts.get('flat', 1)
+        
+        scale_pos_weight = count_0 / max(1, count_1)
+        
+        total = count_0 + count_1 + count_2
+        class_weight = {
+            0: total / (3.0 * max(1, count_0)),
+            1: total / (3.0 * max(1, count_1)),
+            2: total / (3.0 * max(1, count_2))
+        }
+        
+        return scale_pos_weight, class_weight
+    except Exception as e:
+        print(f"Failed to calculate class weights: {e}")
+        return 1.0, None
+
 def train_all_models():
     models = [
         ("lightgbm", train_lightgbm),
@@ -47,6 +79,8 @@ def train_all_models():
     }
     update_status(status)
     
+    scale_pos_weight, class_weight = calculate_class_weights()
+    
     for i, (name, train_fn) in enumerate(models):
         status["current_model"] = name
         status["progress"] = f"{i}/10"
@@ -54,7 +88,7 @@ def train_all_models():
         update_status(status)
         
         try:
-            train_fn()
+            train_fn(scale_pos_weight=scale_pos_weight, class_weight=class_weight)
             status["completed"].append(name)
         except Exception as e:
             err_msg = str(e)
@@ -85,6 +119,8 @@ def run_train_all_job():
     }
     update_status(status)
     
+    scale_pos_weight, class_weight = calculate_class_weights()
+    
     for i, prefix in enumerate(models):
         status["current_model"] = prefix
         status["progress"] = f"{i}/{total}"
@@ -98,7 +134,7 @@ def run_train_all_job():
             module = importlib.import_module(module_name)
             if hasattr(module, 'train_model'):
                 print(f"Training {model_id}...")
-                module.train_model() # This saves as ACTIVE
+                module.train_model(scale_pos_weight=scale_pos_weight, class_weight=class_weight) # This saves as ACTIVE
                 status["completed"].append(prefix)
             else:
                 print(f"Skipping {model_id}, no train_model found.")

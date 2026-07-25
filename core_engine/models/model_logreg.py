@@ -37,11 +37,11 @@ def prepare_data():
     y_pl = df["direction"].map_elements(lambda x: direction_map.get(x, 2), return_dtype=pl.Int64)
     return df, features.to_pandas(), y_pl.to_numpy()
 
-def objective(trial):
+def objective(trial, scale_pos_weight=None, class_weight=None):
     df, X, y = prepare_data()
     
     C = trial.suggest_float('C', 0.01, 10.0, log=True)
-    model = Pipeline([('scaler', RobustScaler()), ('classifier', LogisticRegression(C=C, max_iter=1000, random_state=42))])
+    model = Pipeline([('scaler', RobustScaler()), ('classifier', LogisticRegression(C=C, max_iter=1000, random_state=42, class_weight=class_weight))])
     
     # Simple train-test split for evaluation
     split_idx = int(len(X) * 0.8)
@@ -62,7 +62,7 @@ def objective(trial):
     combined_score = metrics["overall"]["combined_score"]
     return combined_score
 
-def train_model():
+def train_model(scale_pos_weight=None, class_weight=None):
     os.makedirs(MODEL_DIR, exist_ok=True)
     
     # We need to construct absolute path for optuna to work correctly on windows
@@ -75,13 +75,13 @@ def train_model():
         study_name="logreg_study",
         load_if_exists=True
     )
-    study.optimize(objective, n_trials=10)
+    study.optimize(lambda trial: objective(trial, scale_pos_weight, class_weight), n_trials=10)
     
     best_params = study.best_params
     
     df, X, y = prepare_data()
     
-    model = Pipeline([('scaler', RobustScaler()), ('classifier', LogisticRegression(C=best_params['C'], max_iter=1000, random_state=42))])
+    model = Pipeline([('scaler', RobustScaler()), ('classifier', LogisticRegression(C=best_params['C'], max_iter=1000, random_state=42, class_weight=class_weight))])
     
     model.fit(X, y)
     preds = model.predict(X)

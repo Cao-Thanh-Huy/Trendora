@@ -37,7 +37,7 @@ def prepare_data():
     y_pl = df["direction"].map_elements(lambda x: direction_map.get(x, 2), return_dtype=pl.Int64)
     return df, features.to_pandas(), y_pl.to_numpy()
 
-def objective(trial):
+def objective(trial, scale_pos_weight=None, class_weight=None):
     df, X, y = prepare_data()
     
     C = trial.suggest_float('C', 0.1, 10.0, log=True)
@@ -63,7 +63,7 @@ def objective(trial):
     combined_score = metrics["overall"]["combined_score"]
     return combined_score
 
-def train_model():
+def train_model(scale_pos_weight=None, class_weight=None):
     os.makedirs(MODEL_DIR, exist_ok=True)
     
     # We need to construct absolute path for optuna to work correctly on windows
@@ -76,7 +76,7 @@ def train_model():
         study_name="svm_study",
         load_if_exists=True
     )
-    study.optimize(objective, n_trials=10)
+    study.optimize(lambda trial: objective(trial, scale_pos_weight, class_weight), n_trials=10)
     
     best_params = study.best_params
     

@@ -50,7 +50,7 @@ def map_predictions(preds_num, threshold):
             res.append("flat")
     return res
 
-def objective(trial):
+def objective(trial, scale_pos_weight=None, class_weight=None):
     df, X, y = prepare_data()
     
     p = trial.suggest_int('p', 0, 3)
@@ -80,7 +80,7 @@ def objective(trial):
     
     return metrics["overall"]["combined_score"]
 
-def train_model():
+def train_model(scale_pos_weight=None, class_weight=None):
     os.makedirs(MODEL_DIR, exist_ok=True)
     
     abs_db_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../data/optuna_sarimax.db'))
