@@ -1,5 +1,6 @@
 import os
 import json
+import time
 from pydantic import BaseModel, ConfigDict
 from filelock import FileLock
 from typing import List, Dict, Any, Optional
@@ -388,23 +389,21 @@ def force_promote_model(model_id: str):
 
 def save_job_status(job: JobStatusRecord):
     with FileLock(LOCK_PATH, timeout=30):
-        conn = get_sqlite_conn(REGISTRY_DB_PATH)
-        conn.execute("""
-            INSERT OR REPLACE INTO job_status (id, type, status, progress, error, timestamp)
-            VALUES (?, ?, ?, ?, ?, ?)
-        """, (job.id, job.type, job.status, job.progress, job.error, job.timestamp))
-        conn.commit()
-        conn.close()
+        with get_sqlite_conn(REGISTRY_DB_PATH) as conn:
+            conn.execute("""
+                INSERT OR REPLACE INTO job_status (id, type, status, progress, error, timestamp)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (job.id, job.type, job.status, job.progress, job.error, job.timestamp))
+            conn.commit()
 
 def get_job_status(job_id: str) -> Optional[JobStatusRecord]:
-    conn = get_sqlite_conn(REGISTRY_DB_PATH)
-    cursor = conn.cursor()
-    cursor.execute("""
-        SELECT id, type, status, progress, error, timestamp
-        FROM job_status WHERE id = ?
-    """, (job_id,))
-    row = cursor.fetchone()
-    conn.close()
+    with get_sqlite_conn(REGISTRY_DB_PATH) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT id, type, status, progress, error, timestamp
+            FROM job_status WHERE id = ?
+        """, (job_id,))
+        row = cursor.fetchone()
     if row:
         return JobStatusRecord(
             id=row[0],
@@ -417,11 +416,9 @@ def get_job_status(job_id: str) -> Optional[JobStatusRecord]:
     return None
 
 def cleanup_old_logs(retention_seconds: int = 604800):
-    import time
     cutoff = int(time.time()) - retention_seconds
     with FileLock(LOCK_PATH, timeout=30):
-        conn = get_sqlite_conn(REGISTRY_DB_PATH)
-        conn.execute("DELETE FROM job_status WHERE timestamp < ?", (cutoff,))
-        conn.execute("DELETE FROM promotion_logs WHERE timestamp < ?", (cutoff,))
-        conn.commit()
-        conn.close()
+        with get_sqlite_conn(REGISTRY_DB_PATH) as conn:
+            conn.execute("DELETE FROM job_status WHERE timestamp < ?", (cutoff,))
+            conn.execute("DELETE FROM promotion_logs WHERE timestamp < ?", (cutoff,))
+            conn.commit()
