@@ -42,7 +42,7 @@ def objective(trial, scale_pos_weight=None, class_weight=None):
     
     C = trial.suggest_float('C', 0.1, 10.0, log=True)
     kernel = trial.suggest_categorical('kernel', ['linear', 'rbf'])
-    model = Pipeline([('scaler', RobustScaler()), ('classifier', SVC(C=C, kernel=kernel, probability=True, random_state=42))])
+    model = Pipeline([('scaler', RobustScaler()), ('classifier', SVC(C=C, kernel=kernel, probability=True, random_state=42, class_weight=class_weight))])
     
     # Simple train-test split for evaluation
     split_idx = int(len(X) * 0.8)
@@ -82,7 +82,7 @@ def train_model(scale_pos_weight=None, class_weight=None):
     
     df, X, y = prepare_data()
     
-    model = Pipeline([('scaler', RobustScaler()), ('classifier', SVC(C=best_params['C'], kernel=best_params['kernel'], probability=True, random_state=42))])
+    model = Pipeline([('scaler', RobustScaler()), ('classifier', SVC(C=best_params['C'], kernel=best_params['kernel'], probability=True, random_state=42, class_weight=class_weight))])
     
     model.fit(X, y)
     preds = model.predict(X)
