@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import ModelsGrid from '../components/models/ModelsGrid';
+import PromotionTimeline from '../components/promotions/PromotionTimeline';
 
 const dummyModels = [
   { model_id: '1', name: 'LightGBM Alpha', status: 'ACTIVE', model_type: 'Gradient Boosting', version: 'v1.2', metric: 'Sharpe: 1.8' },
@@ -74,9 +75,12 @@ const Models = () => {
   };
 
   return (
-    <div className="space-y-6 relative">
+    <div className="space-y-8 relative">
       <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold text-slate-800">Model Management</h1>
+        <div>
+          <h1 className="text-2xl font-bold text-slate-800">Model Management & Registry</h1>
+          <p className="text-xs text-slate-500">Monitor active model algorithms, statuses, and automated promotion history</p>
+        </div>
         <button 
           onClick={handleTrainAll}
           disabled={isTrainingAll}
@@ -109,10 +113,13 @@ const Models = () => {
         </div>
       )}
 
+      {/* Model Cards Grid */}
       <ModelsGrid models={models} />
+
+      {/* Global Promotion Log Timeline */}
+      <PromotionTimeline title="Global Model Promotion Log" />
     </div>
   );
 };
 
 export default Models;
-
