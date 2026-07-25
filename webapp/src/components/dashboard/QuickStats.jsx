@@ -5,7 +5,7 @@ import { Target, Activity, BrainCircuit, ArrowUpRight, ArrowDownRight } from 'lu
 const QuickStats = () => {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 h-full">
-      <Card className="flex flex-col justify-center relative overflow-hidden group hover:shadow-md transition-shadow">
+      <Card className="flex flex-col h-full justify-center relative overflow-hidden group hover:shadow-md transition-shadow">
         <div className="absolute -right-4 -top-4 opacity-5 text-emerald-500 group-hover:scale-110 transition-transform duration-500">
           <Target size={100} />
         </div>
@@ -22,7 +22,7 @@ const QuickStats = () => {
         </div>
       </Card>
       
-      <Card className="flex flex-col justify-center relative overflow-hidden group hover:shadow-md transition-shadow">
+      <Card className="flex flex-col h-full justify-center relative overflow-hidden group hover:shadow-md transition-shadow">
         <div className="absolute -right-4 -top-4 opacity-5 text-blue-500 group-hover:scale-110 transition-transform duration-500">
           <Activity size={100} />
         </div>
@@ -39,7 +39,7 @@ const QuickStats = () => {
         </div>
       </Card>
 
-      <Card className="flex flex-col justify-center relative overflow-hidden group hover:shadow-md transition-shadow">
+      <Card className="flex flex-col h-full justify-center relative overflow-hidden group hover:shadow-md transition-shadow">
         <div className="absolute -right-4 -top-4 opacity-5 text-purple-500 group-hover:scale-110 transition-transform duration-500">
           <BrainCircuit size={100} />
         </div>

@@ -51,7 +51,7 @@ app = FastAPI(lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5174", "http://127.0.0.1:5174"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -204,3 +204,50 @@ async def trigger_model_train(background_tasks: BackgroundTasks):
     background_tasks.add_task(train_model)
     return {"status": "Job triggered"}
 
+@app.get("/api/feature_selector/study_progress")
+async def get_study_progress():
+    db_path = os.path.join(os.path.dirname(__file__), '../data/optuna_studies.db')
+    if not os.path.exists(db_path):
+        return {"n_trials": 0, "best_value": None}
+    
+    import optuna
+    try:
+        study = optuna.load_study(study_name="feature_selection", storage=f"sqlite:///{db_path}")
+        return {
+            "n_trials": len(study.trials),
+            "best_value": study.best_value if study.best_trial else None
+        }
+    except Exception:
+        return {"n_trials": 0, "best_value": None}
+
+@app.get("/api/feature_selector/versions")
+async def get_feature_versions():
+    from core_engine.models.registry import get_all_feature_sets
+    try:
+        fs_list = get_all_feature_sets()
+        versions = []
+        for fs in fs_list:
+            versions.append({
+                "version": str(fs.version),
+                "features": [f.model_dump() for f in fs.features],
+                "is_active": fs.is_active,
+                "timestamp": fs.created_at
+            })
+        return {"data": versions}
+    except Exception as e:
+        return {"data": [], "error": str(e)}
+
+@app.post("/api/feature_selector/set_active_version/{version}")
+async def set_active_version(version: str):
+    from core_engine.models.registry import set_active_feature_set
+    try:
+        set_active_feature_set(f"v{version}")
+        return {"status": "success", "active_version": version}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+@app.post("/api/feature_selector/run")
+async def trigger_feature_selector(background_tasks: BackgroundTasks):
+    from core_engine.feature_selector.optimizer import run_feature_selection_study
+    background_tasks.add_task(run_feature_selection_study, 10)
+    return {"status": "Job triggered"}

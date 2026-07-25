@@ -102,5 +102,16 @@ def init_db():
             timestamp BIGINT
         )
     """)
+    registry_conn.execute("""
+        CREATE TABLE IF NOT EXISTS feature_sets (
+            id TEXT PRIMARY KEY,
+            version INTEGER,
+            created_at BIGINT,
+            epsilon DOUBLE,
+            features_json TEXT,
+            eval_score_json TEXT,
+            is_active BOOLEAN
+        )
+    """)
     registry_conn.commit()
     registry_conn.close()

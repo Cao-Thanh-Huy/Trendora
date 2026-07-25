@@ -5,24 +5,16 @@ import json
 from core_engine.storage.duckdb_conn import get_duckdb_conn
 from core_engine.indicators.builder import parse_feature_json
 
-FEATURE_DIR = os.path.join(os.path.dirname(__file__), '../../data/feature_sets')
+from core_engine.models.registry import get_active_feature_set
 
 def compute_features_m1():
     conn = get_duckdb_conn()
+    active_fs = get_active_feature_set()
     
-    if not os.path.exists(FEATURE_DIR):
+    if not active_fs:
         return
         
-    json_files = glob.glob(os.path.join(FEATURE_DIR, "*.json"))
-    if not json_files:
-        return
-        
-    latest_json = max(json_files, key=os.path.getmtime)
-    
-    with open(latest_json, 'r') as f:
-        feature_data = json.load(f)
-        
-    feature_list = feature_data.get("features", feature_data) if isinstance(feature_data, dict) else feature_data
+    feature_list = [f.model_dump() for f in active_fs.features]
     exprs = parse_feature_json(feature_list)
     
     query = "SELECT * FROM raw_ohlcv_m1 ORDER BY ts ASC"
@@ -38,7 +30,14 @@ def compute_features_m1():
     df_insert = df_insert.select(select_cols)
     
     conn.execute("DROP TABLE IF EXISTS features_m1")
-    conn.execute("CREATE TABLE features_m1 AS SELECT * FROM df_insert")
+    
+    create_table_sql = f"CREATE TABLE features_m1 (ts BIGINT PRIMARY KEY, "
+    for name in feature_names:
+        create_table_sql += f"{name} DOUBLE, "
+    create_table_sql = create_table_sql.rstrip(", ") + ")"
+    conn.execute(create_table_sql)
+    
+    conn.execute("INSERT INTO features_m1 SELECT * FROM df_insert")
 
 def compute_labels_m1():
     conn = get_duckdb_conn()
