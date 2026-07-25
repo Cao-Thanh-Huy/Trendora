@@ -12,6 +12,10 @@ from core_engine.models.registry import (
     get_promotion_logs,
     enforce_model_retention,
     init_registry_db,
+    save_job_status,
+    get_job_status,
+    JobStatusRecord,
+    cleanup_old_logs,
 )
 
 @pytest.fixture(autouse=True)
@@ -177,3 +181,65 @@ def test_force_promote_model_not_found():
     from core_engine.models.registry import force_promote_model
     with pytest.raises(ValueError, match="not found"):
         force_promote_model("nonexistent_v1")
+
+def test_job_status_operations():
+    job = JobStatusRecord(
+        id="job_sync_1",
+        type="sync",
+        status="running",
+        progress="10%",
+        error="",
+        timestamp=1700000000
+    )
+    save_job_status(job)
+    
+    fetched = get_job_status("job_sync_1")
+    assert fetched is not None
+    assert fetched.id == "job_sync_1"
+    assert fetched.type == "sync"
+    assert fetched.status == "running"
+    assert fetched.progress == "10%"
+    assert fetched.error == ""
+    assert fetched.timestamp == 1700000000
+
+    job.status = "completed"
+    job.progress = "100%"
+    save_job_status(job)
+    
+    fetched = get_job_status("job_sync_1")
+    assert fetched.status == "completed"
+    assert fetched.progress == "100%"
+
+def test_cleanup_old_logs():
+    import time
+    now = int(time.time())
+    # Create old logs
+    old_job = JobStatusRecord(
+        id="old_job", type="test", status="done", progress="", error="", timestamp=now - 800000
+    )
+    save_job_status(old_job)
+    
+    recent_job = JobStatusRecord(
+        id="recent_job", type="test", status="done", progress="", error="", timestamp=now - 300000
+    )
+    save_job_status(recent_job)
+    
+    old_promo = PromotionLogRecord(
+        id="old_promo", model_id="m1", date="2020-01-01", status="PROMOTED", timestamp=now - 800000
+    )
+    save_promotion_log(old_promo)
+    
+    recent_promo = PromotionLogRecord(
+        id="recent_promo", model_id="m1", date="2020-01-01", status="PROMOTED", timestamp=now - 300000
+    )
+    save_promotion_log(recent_promo)
+    
+    cleanup_old_logs(604800)
+    
+    assert get_job_status("old_job") is None
+    assert get_job_status("recent_job") is not None
+    
+    promos = get_promotion_logs()
+    assert not any(p.id == "old_promo" for p in promos)
+    assert any(p.id == "recent_promo" for p in promos)
+

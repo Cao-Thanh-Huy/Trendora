@@ -209,6 +209,20 @@ async def get_jobs_logs():
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.get("/api/jobs/{job_id}")
+async def get_job_status_api(job_id: str):
+    from core_engine.models.registry import get_job_status
+    try:
+        job = get_job_status(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        return job.model_dump()
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.get("/api/dashboard/final_signal")
 async def get_final_signal():
     sqlite_path = os.path.join(os.path.dirname(__file__), '../data/registry.db')

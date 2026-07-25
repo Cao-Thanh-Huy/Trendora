@@ -9,6 +9,7 @@ from core_engine.models.registry import (
     insert_training_placeholder,
     update_model_status,
     get_all_models,
+    cleanup_old_logs,
 )
 from core_engine.backtest.run_backtest import compute_backtest
 from core_engine.backtest.promoter import evaluate_and_promote
@@ -102,5 +103,11 @@ def run_weekly_pipeline(max_retries: int = 3, retry_delay: float = 1.0):
         except Exception as e:
             logger.error(f"Backtest/Promotion failed for {model_id}: {e}")
             update_model_status(model_id, "FAILED")
+
+    try:
+        cleanup_old_logs(604800)
+        logger.info("Cleaned up old logs successfully.")
+    except Exception as e:
+        logger.error(f"Failed to clean up old logs: {e}")
 
     logger.info("Weekly pipeline job completed.")
