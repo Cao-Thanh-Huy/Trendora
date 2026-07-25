@@ -140,6 +140,15 @@ def init_registry_db(db_path: Optional[str] = None):
                 timestamp BIGINT
             )
         """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS prediction_stats (
+                model_id TEXT,
+                timestamp DATETIME,
+                rolling_accuracy_7d REAL,
+                total_trades INTEGER,
+                net_profit_after_fee REAL
+            )
+        """)
         conn.commit()
         conn.close()
 

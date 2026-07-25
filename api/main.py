@@ -264,6 +264,33 @@ async def get_models():
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.get("/api/models/{model_id}/stats")
+async def get_model_stats(model_id: str):
+    sqlite_path = os.path.join(os.path.dirname(__file__), '../data/registry.db')
+    try:
+        conn = get_sqlite_conn(sqlite_path)
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT model_id, timestamp, rolling_accuracy_7d, total_trades, net_profit_after_fee 
+            FROM prediction_stats 
+            WHERE model_id = ? 
+            ORDER BY timestamp DESC
+        """, (model_id,))
+        rows = cursor.fetchall()
+        conn.close()
+        stats = []
+        for r in rows:
+            stats.append({
+                "model_id": r[0],
+                "timestamp": r[1],
+                "rolling_accuracy_7d": r[2],
+                "total_trades": r[3],
+                "net_profit_after_fee": r[4]
+            })
+        return {"data": stats}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @app.get("/api/predictions/history")
 async def get_predictions_history():
     sqlite_path = os.path.join(os.path.dirname(__file__), '../data/registry.db')

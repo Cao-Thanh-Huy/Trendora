@@ -64,7 +64,7 @@ def test_compute_backtest_basic(mock_duckdb):
     win_rate, equity_df = compute_backtest(
         model_id="model_1",
         initial_capital=10000.0,
-        fee=0.0005,
+        fee=0.0015,
         duck_conn=mock_duckdb
     )
     
@@ -84,7 +84,7 @@ def test_compute_backtest_basic(mock_duckdb):
 
 def test_compute_backtest_fees_applied(mock_duckdb):
     _, equity_df_no_fee = compute_backtest("model_1", fee=0.0, duck_conn=mock_duckdb)
-    _, equity_df_with_fee = compute_backtest("model_1", fee=0.0005, duck_conn=mock_duckdb)
+    _, equity_df_with_fee = compute_backtest("model_1", fee=0.0015, duck_conn=mock_duckdb)
     
     # With fee should result in lower equity at final candle due to trading fees
     assert equity_df_with_fee.iloc[-1]["equity"] < equity_df_no_fee.iloc[-1]["equity"]
@@ -163,3 +163,53 @@ def test_compute_backtest_from_sqlite_file(tmp_path):
     # Win rate 2/2 = 1.0
     assert win_rate == pytest.approx(1.0)
     assert len(equity_df) == 3
+
+def test_calculate_prediction_stats(mock_duckdb, tmp_path):
+    from core_engine.backtest.run_backtest import calculate_prediction_stats
+    import sqlite3
+    
+    sqlite_file = tmp_path / "registry.db"
+    s_conn = sqlite3.connect(sqlite_file)
+    s_conn.execute("""
+        CREATE TABLE predictions_raw (
+            timestamp BIGINT,
+            model_id TEXT,
+            prediction TEXT,
+            confidence DOUBLE
+        )
+    """)
+    s_conn.execute("""
+        CREATE TABLE IF NOT EXISTS prediction_stats (
+            model_id TEXT,
+            timestamp DATETIME,
+            rolling_accuracy_7d REAL,
+            total_trades INTEGER,
+            net_profit_after_fee REAL
+        )
+    """)
+    s_conn.commit()
+    s_conn.close()
+    
+    # Run the function
+    stats = calculate_prediction_stats("model_1", duck_conn=mock_duckdb, registry_db_path=str(sqlite_file))
+    
+    # Check the result
+    assert stats["model_id"] == "model_1"
+    assert "timestamp" in stats
+    assert stats["rolling_accuracy_7d"] >= 0.0
+    assert stats["total_trades"] == 4
+    assert type(stats["net_profit_after_fee"]) == float
+    
+    # Check SQLite persistence
+    s_conn = sqlite3.connect(sqlite_file)
+    cursor = s_conn.cursor()
+    cursor.execute("SELECT model_id, rolling_accuracy_7d, total_trades, net_profit_after_fee FROM prediction_stats")
+    row = cursor.fetchone()
+    s_conn.close()
+    
+    assert row is not None
+    assert row[0] == "model_1"
+    assert row[1] == stats["rolling_accuracy_7d"]
+    assert row[2] == stats["total_trades"]
+    assert row[3] == stats["net_profit_after_fee"]
+
