@@ -23,6 +23,14 @@ class PredictionRecord(BaseModel):
     prediction: str
     confidence: float
 
+class FinalSignalRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    timestamp: int
+    direction: str
+    confidence: float
+    contributing_models_json: str
+    weights_used_json: str
+
 class FeatureItemDef(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
@@ -82,6 +90,16 @@ def save_predictions(timestamp: int, results: list[PredictionRecord]):
         conn.commit()
         conn.close()
 
+def save_final_signal(record: FinalSignalRecord):
+    with FileLock(LOCK_PATH, timeout=30):
+        conn = get_sqlite_conn(REGISTRY_DB_PATH)
+        conn.execute("""
+            INSERT OR REPLACE INTO final_signals (timestamp, direction, confidence, contributing_models_json, weights_used_json)
+            VALUES (?, ?, ?, ?, ?)
+        """, (record.timestamp, record.direction, record.confidence, record.contributing_models_json, record.weights_used_json))
+        conn.commit()
+        conn.close()
+
 def save_feature_set(fs: FeatureSetDef):
     with FileLock(LOCK_PATH, timeout=30):
         conn = get_sqlite_conn(REGISTRY_DB_PATH)
@@ -122,3 +140,24 @@ def set_active_feature_set(version_id: str):
         conn.execute("UPDATE feature_sets SET is_active = 1 WHERE id = ?", (version_id,))
         conn.commit()
         conn.close()
+
+def insert_training_placeholder(model_id: str):
+    with FileLock(LOCK_PATH, timeout=30):
+        conn = get_sqlite_conn(REGISTRY_DB_PATH)
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO models (id, status, last_trained, best_params_json, metrics_json, artifact_path)
+            VALUES (?, 'TRAINING', 0, '{}', '{}', '')
+            ON CONFLICT(id) DO UPDATE SET status='TRAINING'
+        """, (model_id,))
+        conn.commit()
+        conn.close()
+
+def update_model_status(model_id: str, status: str):
+    with FileLock(LOCK_PATH, timeout=30):
+        conn = get_sqlite_conn(REGISTRY_DB_PATH)
+        cursor = conn.cursor()
+        cursor.execute("UPDATE models SET status=? WHERE id=?", (status, model_id))
+        conn.commit()
+        conn.close()
+
