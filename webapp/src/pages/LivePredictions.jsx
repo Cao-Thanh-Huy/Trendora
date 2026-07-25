@@ -11,7 +11,19 @@ const LivePredictions = () => {
     const fetchHistory = () => {
       axios.get('/api/predictions/history')
         .then(res => {
-          const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+          let data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+          
+          if (data.length === 0) {
+            // Inject mock history for UI design validation if backend is empty
+            data = [
+                { timestamp: new Date().toISOString(), model_name: 'XGBoost v2', direction: 'UP', actual: 'UP', confidence: 0.85, reasoning: 'Strong momentum + MACD crossover' },
+                { timestamp: new Date(Date.now() - 3600000).toISOString(), model_name: 'LightGBM', direction: 'DOWN', actual: 'UP', confidence: 0.65, reasoning: 'RSI overbought, low volume' },
+                { timestamp: new Date(Date.now() - 7200000).toISOString(), model_name: 'Ensemble', direction: 'DOWN', actual: 'DOWN', confidence: 0.92, reasoning: 'Bearish divergence confirmed' },
+                { timestamp: new Date(Date.now() - 10800000).toISOString(), model_name: 'CatBoost', direction: 'UP', actual: null, confidence: 0.55, reasoning: 'Slight bullish trend' },
+                { timestamp: new Date(Date.now() - 14400000).toISOString(), model_name: 'XGBoost v1', direction: 'FLAT', actual: 'FLAT', confidence: 0.45, reasoning: 'Sideways movement, no clear signal' },
+            ];
+          }
+
           // Ensure we have actual values for the demo if not present
           const mappedData = data.map(d => ({
             ...d,
@@ -21,15 +33,6 @@ const LivePredictions = () => {
         })
         .catch(err => {
             console.error("Error fetching prediction history", err);
-            // Inject mock history for UI design validation
-            const mockHistory = [
-                { timestamp: new Date().toISOString(), model_name: 'XGBoost v2', direction: 'UP', actual: 'UP', confidence: 0.85, reasoning: 'Strong momentum + MACD crossover' },
-                { timestamp: new Date(Date.now() - 3600000).toISOString(), model_name: 'LightGBM', direction: 'DOWN', actual: 'UP', confidence: 0.65, reasoning: 'RSI overbought, low volume' },
-                { timestamp: new Date(Date.now() - 7200000).toISOString(), model_name: 'Ensemble', direction: 'DOWN', actual: 'DOWN', confidence: 0.92, reasoning: 'Bearish divergence confirmed' },
-                { timestamp: new Date(Date.now() - 10800000).toISOString(), model_name: 'CatBoost', direction: 'UP', actual: null, confidence: 0.55, reasoning: 'Slight bullish trend' },
-                { timestamp: new Date(Date.now() - 14400000).toISOString(), model_name: 'XGBoost v1', direction: 'FLAT', actual: 'FLAT', confidence: 0.45, reasoning: 'Sideways movement, no clear signal' },
-            ];
-            setHistory(mockHistory);
         });
     };
 
