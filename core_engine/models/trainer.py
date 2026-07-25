@@ -3,6 +3,10 @@ import json
 import time
 import traceback
 import importlib
+import logging
+
+logger = logging.getLogger(__name__)
+
 from core_engine.models.registry import insert_training_placeholder
 from core_engine.models.factory import ModelFactory
 from .model_lightgbm import train_model as train_lightgbm
@@ -34,8 +38,7 @@ def calculate_class_weights():
             JOIN raw_ohlcv_m1 r ON f.ts = r.ts
             GROUP BY l.direction
         """
-        df = duck_conn.execute(query).df()
-        counts = df.set_index('direction')['c'].to_dict()
+        counts = {row[0]: row[1] for row in duck_conn.execute(query).fetchall()}
         
         count_0 = counts.get('down', 1)
         count_1 = counts.get('up', 1)
@@ -52,7 +55,7 @@ def calculate_class_weights():
         
         return scale_pos_weight, class_weight
     except Exception as e:
-        print(f"Failed to calculate class weights: {e}")
+        logger.error(f"Failed to calculate class weights: {e}")
         return 1.0, None
 
 def train_all_models():

@@ -1,16 +1,12 @@
-﻿import pytest
+import pytest
 from unittest.mock import patch, MagicMock
 from core_engine.models.trainer import calculate_class_weights, train_all_models, run_train_all_job
 
 def test_calculate_class_weights():
     with patch('core_engine.storage.duckdb_conn.get_duckdb_conn') as mock_conn:
-        mock_df = MagicMock()
-        mock_df.df.return_value.set_index.return_value.__getitem__.return_value.to_dict.return_value = {
-            'down': 100,
-            'up': 200,
-            'flat': 50
-        }
-        mock_conn.return_value.execute.return_value = mock_df
+        mock_result = MagicMock()
+        mock_result.fetchall.return_value = [('down', 100), ('up', 200), ('flat', 50)]
+        mock_conn.return_value.execute.return_value = mock_result
         
         scale_pos_weight, class_weight = calculate_class_weights()
         
