@@ -40,7 +40,7 @@ def objective(trial, scale_pos_weight=None, class_weight=None):
     
     iterations = trial.suggest_int('iterations', 50, 200)
     depth = trial.suggest_int('depth', 3, 10)
-    model = cb.CatBoostClassifier(iterations=iterations, depth=depth, random_state=42, verbose=False, auto_class_weights="Balanced")
+    model = cb.CatBoostClassifier(iterations=iterations, depth=depth, random_state=42, verbose=False, class_weights=class_weight)
     
     # Simple train-test split for evaluation
     split_idx = int(len(X) * 0.8)
@@ -80,7 +80,7 @@ def train_model(scale_pos_weight=None, class_weight=None):
     
     df, X, y = prepare_data()
     
-    model = cb.CatBoostClassifier(iterations=best_params['iterations'], depth=best_params['depth'], random_state=42, verbose=False, auto_class_weights="Balanced")
+    model = cb.CatBoostClassifier(iterations=best_params['iterations'], depth=best_params['depth'], random_state=42, verbose=False, class_weights=class_weight)
     
     model.fit(X, y)
     preds = model.predict(X)
