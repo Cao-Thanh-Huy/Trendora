@@ -85,7 +85,12 @@ async def lifespan(app: FastAPI):
     # Shutdown execution
     scheduler.shutdown()
 
+from api.routes.backtest_routes import router as backtest_router
+from api.routes.promotion_routes import router as promotion_router
+
 app = FastAPI(lifespan=lifespan)
+app.include_router(backtest_router)
+app.include_router(promotion_router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -267,6 +272,11 @@ async def get_predictions_history():
 async def trigger_model_train():
     scheduler.add_job(run_train_all_job, 'date')
     return {"status": "training_started"}
+
+@app.post("/api/pipeline/trigger")
+async def trigger_pipeline():
+    scheduler.add_job(run_pipeline_job, 'date')
+    return {"status": "pipeline_triggered"}
 
 @app.get("/api/models/train_status")
 async def get_train_status():
