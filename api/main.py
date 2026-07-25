@@ -1,8 +1,9 @@
 import sys
 import os
 import traceback
+import asyncio
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, BackgroundTasks, HTTPException
+from fastapi import FastAPI, BackgroundTasks, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from apscheduler.schedulers.background import BackgroundScheduler
 import duckdb
@@ -13,8 +14,29 @@ from core_engine.storage.sqlite_conn import get_sqlite_conn
 from core_engine.connectors.ingest import ingest_new_candles
 from core_engine.datahub.compute_features import compute_features_m1, compute_labels_m1, compute_experimental_feature
 from core_engine.predict.predict_service import run_predict
-from core_engine.models.lightgbm_model import train_model
+from core_engine.models.trainer import run_train_all_job, train_all_models
 from pydantic import BaseModel
+
+class ConnectionManager:
+    def __init__(self):
+        self.active_connections: list[WebSocket] = []
+
+    async def connect(self, websocket: WebSocket):
+        await websocket.accept()
+        self.active_connections.append(websocket)
+
+    def disconnect(self, websocket: WebSocket):
+        if websocket in self.active_connections:
+            self.active_connections.remove(websocket)
+
+    async def broadcast(self, message: dict):
+        for connection in self.active_connections:
+            try:
+                await connection.send_json(message)
+            except Exception:
+                pass
+
+manager = ConnectionManager()
 
 def run_pipeline_job():
     try:
@@ -22,6 +44,22 @@ def run_pipeline_job():
         compute_features_m1()
         compute_labels_m1()
         run_predict()
+        
+        sqlite_path = os.path.join(os.path.dirname(__file__), '../data/registry.db')
+        conn = get_sqlite_conn(sqlite_path)
+        cursor = conn.cursor()
+        cursor.execute("SELECT direction, confidence, timestamp FROM final_signals ORDER BY timestamp DESC LIMIT 1")
+        row = cursor.fetchone()
+        conn.close()
+        
+        if row:
+            latest_signal = {
+                "direction": row[0],
+                "confidence": row[1],
+                "timestamp": row[2]
+            }
+            asyncio.run(manager.broadcast(latest_signal))
+            
     except Exception as e:
         print(f"Pipeline job failed: {e}", file=sys.stderr)
         traceback.print_exc(file=sys.stderr)
@@ -56,6 +94,32 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.websocket("/ws/live")
+async def websocket_endpoint(websocket: WebSocket):
+    await manager.connect(websocket)
+    try:
+        sqlite_path = os.path.join(os.path.dirname(__file__), '../data/registry.db')
+        conn = get_sqlite_conn(sqlite_path)
+        cursor = conn.cursor()
+        cursor.execute("SELECT direction, confidence, timestamp FROM final_signals ORDER BY timestamp DESC LIMIT 1")
+        row = cursor.fetchone()
+        conn.close()
+        if row:
+            latest_signal = {
+                "direction": row[0],
+                "confidence": row[1],
+                "timestamp": row[2]
+            }
+            await websocket.send_json(latest_signal)
+            
+        while True:
+            data = await websocket.receive_text()
+    except WebSocketDisconnect:
+        manager.disconnect(websocket)
+    except Exception as e:
+        manager.disconnect(websocket)
+        print(f"WebSocket error: {e}", file=sys.stderr)
 
 @app.get("/api/ping")
 async def ping():
@@ -143,7 +207,7 @@ async def get_final_signal():
     try:
         conn = get_sqlite_conn(sqlite_path)
         cursor = conn.cursor()
-        cursor.execute("SELECT prediction, confidence, timestamp FROM predictions_raw ORDER BY timestamp DESC LIMIT 1")
+        cursor.execute("SELECT direction, confidence, timestamp FROM final_signals ORDER BY timestamp DESC LIMIT 1")
         row = cursor.fetchone()
         conn.close()
         if not row:
@@ -199,10 +263,51 @@ async def get_predictions_history():
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.post("/api/models/train")
-async def trigger_model_train(background_tasks: BackgroundTasks):
-    background_tasks.add_task(train_model)
-    return {"status": "Job triggered"}
+@app.post("/api/models/train_all")
+async def trigger_model_train():
+    scheduler.add_job(run_train_all_job, 'date')
+    return {"status": "training_started"}
+
+@app.get("/api/models/train_status")
+async def get_train_status():
+    status_path = os.path.join(os.path.dirname(__file__), '../data/train_status.json')
+    if not os.path.exists(status_path):
+        return {"status": "not_started"}
+    try:
+        import json
+        with open(status_path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        return data
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/models/metrics_comparison")
+async def get_metrics_comparison():
+    sqlite_path = os.path.join(os.path.dirname(__file__), '../data/registry.db')
+    try:
+        conn = get_sqlite_conn(sqlite_path)
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, metrics_json FROM models")
+        rows = cursor.fetchall()
+        conn.close()
+        comparison = []
+        import json
+        for r in rows:
+            try:
+                metrics = json.loads(r[1])
+                overall = metrics.get("overall", {})
+                comparison.append({
+                    "id": r[0],
+                    "accuracy": overall.get("accuracy", 0),
+                    "f1_macro": overall.get("f1_macro", 0),
+                    "sharpe_ratio": overall.get("sharpe_ratio", 0),
+                    "combined_score": overall.get("combined_score", 0)
+                })
+            except Exception:
+                continue
+        return {"data": comparison}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/feature_selector/study_progress")
 async def get_study_progress():
@@ -251,3 +356,48 @@ async def trigger_feature_selector(background_tasks: BackgroundTasks):
     from core_engine.feature_selector.optimizer import run_feature_selection_study
     background_tasks.add_task(run_feature_selection_study, 10)
     return {"status": "Job triggered"}
+
+@app.get("/api/aggregator/config")
+async def get_aggregator_config():
+    try:
+        import yaml
+        config_path = os.path.join(os.path.dirname(__file__), '../config.yaml')
+        if os.path.exists(config_path):
+            with open(config_path, 'r') as f:
+                config = yaml.safe_load(f)
+                return config.get('aggregator', {})
+        return {}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/aggregator/current_weights")
+async def get_aggregator_weights():
+    try:
+        from core_engine.aggregator.ensemble import compute_weights
+        weights = compute_weights()
+        return {"data": weights}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/aggregator/final_signals")
+async def get_aggregator_final_signals():
+    sqlite_path = os.path.join(os.path.dirname(__file__), '../data/registry.db')
+    try:
+        conn = get_sqlite_conn(sqlite_path)
+        cursor = conn.cursor()
+        cursor.execute("SELECT timestamp, direction, confidence, contributing_models_json, weights_used_json FROM final_signals ORDER BY timestamp DESC LIMIT 100")
+        rows = cursor.fetchall()
+        conn.close()
+        signals = []
+        for r in rows:
+            signals.append({
+                "timestamp": r[0],
+                "direction": r[1],
+                "confidence": r[2],
+                "contributing_models_json": r[3],
+                "weights_used_json": r[4]
+            })
+        return {"data": signals}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
