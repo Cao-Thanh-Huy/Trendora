@@ -31,12 +31,18 @@ def calculate_class_weights():
     from core_engine.storage.duckdb_conn import get_duckdb_conn
     try:
         duck_conn = get_duckdb_conn()
-        query = """
-            SELECT l.direction, count(*) as c
-            FROM features_m1 f
-            JOIN labels_m1 l ON f.ts = l.ts
-            JOIN raw_ohlcv_m1 r ON f.ts = r.ts
-            GROUP BY l.direction
+        total_rows = duck_conn.execute("SELECT count(*) FROM features_m1").fetchone()[0]
+        limit_val = int(total_rows * 0.8)
+        query = f"""
+            WITH top_rows AS (
+                SELECT l.direction
+                FROM features_m1 f
+                JOIN labels_m1 l ON f.ts = l.ts
+                JOIN raw_ohlcv_m1 r ON f.ts = r.ts
+                ORDER BY f.ts ASC
+                LIMIT {limit_val}
+            )
+            SELECT direction, count(*) as c FROM top_rows GROUP BY direction
         """
         counts = {row[0]: row[1] for row in duck_conn.execute(query).fetchall()}
         
