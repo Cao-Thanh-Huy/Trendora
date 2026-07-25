@@ -5,10 +5,19 @@ from typing import Optional, Tuple, Union
 from datetime import datetime
 import pandas as pd
 import numpy as np
+from pydantic import BaseModel, ConfigDict
 
 from core_engine.storage.duckdb_conn import get_duckdb_conn, init_duckdb
 from core_engine.storage.sqlite_conn import get_sqlite_conn
 logger = logging.getLogger(__name__)
+
+class PredictionStats(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model_id: str
+    timestamp: str
+    rolling_accuracy_7d: float
+    total_trades: int
+    net_profit_after_fee: float
 
 def _normalize_time(val):
     if val is None:
@@ -219,16 +228,7 @@ def calculate_prediction_stats(model_id: str, duck_conn=None, registry_db_path: 
     except Exception as e:
         logger.error(f"Error querying total_trades: {e}")
         
-    # If the user means every prediction is a trade, we can just use total count.
-    # Wait, what if prediction is 'flat'? Usually no trade. So prediction in ('up', 'down') is fine.
-    # For now, let's just use the query. Wait, in test I asserted total_trades == 4. One of them is 'flat'. Let's just use COUNT(*).
-    try:
-        res = duck_conn.execute("SELECT COUNT(*) FROM predictions_raw WHERE model_id = ?", [model_id]).fetchone()
-        if res:
-            total_trades = res[0]
-    except Exception:
-        pass
-        
+    
     # 2. 7-day rolling accuracy
     # 7 days = 7 * 24 * 60 * 60 * 1000 ms
     current_time = int(time.time() * 1000)
@@ -259,23 +259,24 @@ def calculate_prediction_stats(model_id: str, duck_conn=None, registry_db_path: 
         "net_profit_after_fee": float(net_profit_after_fee)
     }
     
+    PredictionStats(**stats)
+    
     # Save to SQLite
     if registry_db_path is None:
         registry_db_path = os.path.join(os.path.dirname(__file__), "../../data/registry.db")
         
-    if os.path.exists(registry_db_path):
-        from filelock import FileLock
-        lock_path = registry_db_path + ".lock"
-        try:
-            with FileLock(lock_path, timeout=30):
-                with get_sqlite_conn(registry_db_path) as s_conn:
-                    cursor = s_conn.cursor()
-                    cursor.execute("""
-                        INSERT INTO prediction_stats (model_id, timestamp, rolling_accuracy_7d, total_trades, net_profit_after_fee)
-                        VALUES (?, ?, ?, ?, ?)
-                    """, (stats["model_id"], stats["timestamp"], stats["rolling_accuracy_7d"], stats["total_trades"], stats["net_profit_after_fee"]))
-                    s_conn.commit()
-        except Exception as e:
-            logger.error(f"Failed to save prediction_stats to sqlite: {e}")
+    from filelock import FileLock
+    lock_path = registry_db_path + ".lock"
+    try:
+        with FileLock(lock_path, timeout=30):
+            with get_sqlite_conn(registry_db_path) as s_conn:
+                cursor = s_conn.cursor()
+                cursor.execute("""
+                    INSERT INTO prediction_stats (model_id, timestamp, rolling_accuracy_7d, total_trades, net_profit_after_fee)
+                    VALUES (?, ?, ?, ?, ?)
+                """, (stats["model_id"], stats["timestamp"], stats["rolling_accuracy_7d"], stats["total_trades"], stats["net_profit_after_fee"]))
+                s_conn.commit()
+    except Exception as e:
+        logger.error(f"Failed to save prediction_stats to sqlite: {e}")
             
     return stats

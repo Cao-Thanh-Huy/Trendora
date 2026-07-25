@@ -266,18 +266,17 @@ async def get_models():
 
 @app.get("/api/models/{model_id}/stats")
 async def get_model_stats(model_id: str):
-    sqlite_path = os.path.join(os.path.dirname(__file__), '../data/registry.db')
+    from core_engine.models.registry import REGISTRY_DB_PATH
     try:
-        conn = get_sqlite_conn(sqlite_path)
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT model_id, timestamp, rolling_accuracy_7d, total_trades, net_profit_after_fee 
-            FROM prediction_stats 
-            WHERE model_id = ? 
-            ORDER BY timestamp DESC
-        """, (model_id,))
-        rows = cursor.fetchall()
-        conn.close()
+        with get_sqlite_conn(REGISTRY_DB_PATH) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT model_id, timestamp, rolling_accuracy_7d, total_trades, net_profit_after_fee 
+                FROM prediction_stats 
+                WHERE model_id = ? 
+                ORDER BY timestamp DESC
+            """, (model_id,))
+            rows = cursor.fetchall()
         stats = []
         for r in rows:
             stats.append({

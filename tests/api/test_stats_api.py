@@ -10,29 +10,28 @@ client = TestClient(app)
 
 @pytest.fixture
 def setup_db():
-    conn = sqlite3.connect(REGISTRY_DB_PATH)
-    cursor = conn.cursor()
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS prediction_stats (
-            model_id TEXT,
-            timestamp DATETIME,
-            rolling_accuracy_7d REAL,
-            total_trades INTEGER,
-            net_profit_after_fee REAL
-        )
-    """)
-    cursor.execute("DELETE FROM prediction_stats WHERE model_id = 'test_model'")
-    cursor.execute("""
-        INSERT INTO prediction_stats (model_id, timestamp, rolling_accuracy_7d, total_trades, net_profit_after_fee)
-        VALUES ('test_model', '2023-10-27T10:00:00Z', 0.65, 42, 150.5)
-    """)
-    conn.commit()
-    conn.close()
+    from core_engine.storage.sqlite_conn import get_sqlite_conn
+    with get_sqlite_conn(REGISTRY_DB_PATH) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS prediction_stats (
+                model_id TEXT,
+                timestamp DATETIME,
+                rolling_accuracy_7d REAL,
+                total_trades INTEGER,
+                net_profit_after_fee REAL
+            )
+        """)
+        cursor.execute("DELETE FROM prediction_stats WHERE model_id = 'test_model'")
+        cursor.execute("""
+            INSERT INTO prediction_stats (model_id, timestamp, rolling_accuracy_7d, total_trades, net_profit_after_fee)
+            VALUES ('test_model', '2023-10-27T10:00:00Z', 0.65, 42, 150.5)
+        """)
+        conn.commit()
     yield
-    conn = sqlite3.connect(REGISTRY_DB_PATH)
-    conn.execute("DELETE FROM prediction_stats WHERE model_id = 'test_model'")
-    conn.commit()
-    conn.close()
+    with get_sqlite_conn(REGISTRY_DB_PATH) as conn:
+        conn.execute("DELETE FROM prediction_stats WHERE model_id = 'test_model'")
+        conn.commit()
 
 def test_get_model_stats(setup_db):
     response = client.get("/api/models/test_model/stats")
