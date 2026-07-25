@@ -32,7 +32,19 @@ def run_weekly_pipeline(max_retries: int = 3, retry_delay: float = 1.0):
         model_id = f"{prefix}_v1"
         logger.info(f"--- Processing {model_id} ---")
 
-        # Step A: Mark status as TRAINING in registry.db
+        # Step A: Capture old model state before overwriting
+        all_models = get_all_models()
+        old_model = next((m for m in all_models if m.id.startswith(prefix) and m.status == "active"), None)
+        old_model_id = old_model.id if old_model else None
+        win_rate_old = 0.0
+        if old_model and old_model.metrics_json:
+            try:
+                old_m_data = json.loads(old_model.metrics_json)
+                win_rate_old = float(old_m_data.get("win_rate", 0.0))
+            except Exception:
+                pass
+
+        # Step B: Mark status as TRAINING in registry.db
         insert_training_placeholder(model_id)
 
         # Step B: Train with retry logic
@@ -46,9 +58,9 @@ def run_weekly_pipeline(max_retries: int = 3, retry_delay: float = 1.0):
                 module = importlib.import_module(module_name)
                 if hasattr(module, "train_model"):
                     module.train_model()
+                    trained_successfully = True
                 else:
                     logger.warning(f"No train_model function found in module {module_name}")
-                trained_successfully = True
                 break
             except Exception as e:
                 last_error = e
@@ -76,21 +88,7 @@ def run_weekly_pipeline(max_retries: int = 3, retry_delay: float = 1.0):
                     except Exception:
                         pass
 
-            # Find existing active model for this prefix (excluding new model_id)
-            all_models = get_all_models()
-            old_model = next(
-                (m for m in all_models if m.id.startswith(prefix) and m.id != model_id and m.status == "active"),
-                None
-            )
-
-            old_model_id = old_model.id if old_model else None
-            win_rate_old = 0.0
-            if old_model and old_model.metrics_json:
-                try:
-                    old_m_data = json.loads(old_model.metrics_json)
-                    win_rate_old = float(old_m_data.get("win_rate", 0.0))
-                except Exception:
-                    pass
+            # Evaluate Promotion against captured old model
 
             evaluate_and_promote(
                 new_model_id=model_id,

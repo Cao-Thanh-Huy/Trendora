@@ -123,23 +123,47 @@ const Models = () => {
         </button>
       </div>
 
-      {isTrainingAll && trainStatus && (
-        <div className="bg-white/80 backdrop-blur-md p-6 rounded-2xl shadow-lg border border-slate-200 animate-in fade-in slide-in-from-top-4">
-          <div className="flex justify-between mb-2">
-            <span className="font-semibold text-slate-700">
-              Training {trainStatus.step}/{trainStatus.total}: <span className="text-blue-600">{trainStatus.current_model}</span>
-            </span>
-            <span className="text-slate-500 font-bold">{Math.round((trainStatus.step / trainStatus.total) * 100)}%</span>
-          </div>
-          <div className="w-full bg-slate-100 rounded-full h-4 shadow-inner overflow-hidden">
-            <div 
-              className="bg-gradient-to-r from-blue-400 to-blue-600 h-4 rounded-full transition-all duration-500 ease-out relative" 
-              style={{ width: `${(trainStatus.step / trainStatus.total) * 100}%` }}
-            >
-              <div className="absolute inset-0 bg-white/20 animate-pulse"></div>
+      {isTrainingAll && (
+        (() => {
+          let step = 0;
+          let total = 10;
+          let currentModel = 'Preparing...';
+          
+          if (trainStatus) {
+            currentModel = trainStatus.current_model || currentModel;
+            if (trainStatus.step !== undefined) {
+              step = trainStatus.step;
+              total = trainStatus.total || 10;
+            } else if (trainStatus.progress) {
+              const parts = trainStatus.progress.split('/');
+              if (parts.length === 2) {
+                step = parseInt(parts[0], 10) || 0;
+                total = parseInt(parts[1], 10) || 10;
+              }
+            }
+          }
+          
+          const percent = total > 0 ? Math.round((step / total) * 100) : 0;
+
+          return (
+            <div className="bg-white/80 backdrop-blur-md p-6 rounded-2xl shadow-lg border border-slate-200 animate-in fade-in slide-in-from-top-4">
+              <div className="flex justify-between mb-2">
+                <span className="font-semibold text-slate-700">
+                  Training {step}/{total}: <span className="text-blue-600">{currentModel}</span>
+                </span>
+                <span className="text-slate-500 font-bold">{percent}%</span>
+              </div>
+              <div className="w-full bg-slate-100 rounded-full h-4 shadow-inner overflow-hidden">
+                <div 
+                  className="bg-gradient-to-r from-blue-400 to-blue-600 h-4 rounded-full transition-all duration-500 ease-out relative" 
+                  style={{ width: `${percent}%` }}
+                >
+                  <div className="absolute inset-0 bg-white/20 animate-pulse"></div>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
+          );
+        })()
       )}
 
       {/* Model Cards Grid */}

@@ -3,14 +3,18 @@ import numpy as np
 from sklearn.metrics import accuracy_score, f1_score
 
 def calculate_metrics(predictions: pl.Series, actuals: pl.Series, returns: pl.Series) -> dict:
-    y_pred = predictions.to_numpy()
-    y_true = actuals.to_numpy()
+    y_pred_str = predictions.to_list()
+    y_true_str = actuals.to_list()
+    
+    acc = accuracy_score(y_true_str, y_pred_str)
+    # Using macro avg for F1 as classes are up/down/flat
+    f1 = f1_score(y_true_str, y_pred_str, average="macro")
+    
+    dir_map = {"up": 1, "down": -1, "flat": 0}
+    y_pred_num = np.array([dir_map.get(x, 0) for x in y_pred_str])
     ret = returns.to_numpy()
     
-    acc = accuracy_score(y_true, y_pred)
-    f1 = f1_score(y_true, y_pred, average="macro")
-    
-    strategy_returns = ret * y_pred
+    strategy_returns = ret * y_pred_num
     
     mean_ret = np.mean(strategy_returns)
     std_ret = np.std(strategy_returns)

@@ -21,7 +21,7 @@ const Sidebar = () => {
       title: 'MODELING',
       links: [
         { to: '/models', label: 'Models', icon: Brain },
-        { to: '/metrics', label: 'Model Metrics', icon: BarChart2 },
+        { to: '/model-metrics', label: 'Model Metrics', icon: BarChart2 },
         { to: '/live', label: 'Live Predictions', icon: PlayCircle },
       ]
     },
@@ -29,7 +29,7 @@ const Sidebar = () => {
       title: 'STRATEGY',
       links: [
         { to: '/backtest', label: 'Backtest', icon: Activity },
-        { to: '/aggregator', label: 'Aggregator Config', icon: Settings },
+        { to: '/aggregator-config', label: 'Aggregator Config', icon: Settings },
       ]
     },
     {

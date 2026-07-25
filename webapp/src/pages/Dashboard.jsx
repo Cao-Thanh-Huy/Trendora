@@ -20,10 +20,13 @@ const Dashboard = () => {
       .catch(() => setStatus('error'));
 
     // Fetch chart data initially
-    axios.get('/api/data/raw-ohlcv')
+    axios.get('/api/datahub/tables/raw_ohlcv_m1')
       .then(res => {
         const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
-        setChartData(data);
+        // Reverse if it's descending so chart plots from left to right (oldest to newest)
+        // Usually raw_ohlcv is descending (newest first)
+        const sortedData = [...data].reverse();
+        setChartData(sortedData);
       })
       .catch(err => console.error("Error fetching chart data", err));
 

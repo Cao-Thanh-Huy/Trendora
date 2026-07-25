@@ -57,10 +57,10 @@ def test_compute_features_m1(mock_get_conn, mock_db, mock_feature_json):
         
     # Verify the table was created and has correct columns
     df = mock_db.execute("SELECT * FROM features_m1").df()
-    
+
     assert "ts" in df.columns
-    assert "rsi_14" in df.columns
-    assert "ema_20" in df.columns
+    assert "rsi_18" in df.columns
+    assert "ema_85" in df.columns
     
     # Check length
     assert len(df) == 5

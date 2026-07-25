@@ -1,0 +1,3 @@
+aggregator:
+  method: 'weighted_voting'
+  lookback_days: 7

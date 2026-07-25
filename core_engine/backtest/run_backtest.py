@@ -7,7 +7,7 @@ import pandas as pd
 import numpy as np
 
 from core_engine.storage.duckdb_conn import get_duckdb_conn, init_duckdb
-
+from core_engine.storage.sqlite_conn import get_sqlite_conn
 logger = logging.getLogger(__name__)
 
 def _normalize_time(val):
@@ -44,43 +44,30 @@ def compute_backtest(
         
     init_duckdb(duck_conn)
 
-    # Check if predictions_raw table exists in duck_conn
-    existing_tables = [t[0] for t in duck_conn.execute("SHOW TABLES").fetchall()]
-    
-    if "predictions_raw" not in existing_tables:
+    existing = duck_conn.execute("SELECT table_name, table_type FROM information_schema.tables WHERE table_name='predictions_raw'").fetchall()
+    needs_load = True
+    if existing:
+        if existing[0][1] == 'BASE TABLE':
+            needs_load = False # It's a native table, likely from a test
+
+    if needs_load:
         if registry_db_path is None:
             registry_db_path = os.path.join(os.path.dirname(__file__), "../../data/registry.db")
         
         if os.path.exists(registry_db_path):
             try:
-                s_conn = sqlite3.connect(registry_db_path)
-                df_pred = pd.read_sql_query(
-                    "SELECT timestamp, model_id, prediction, confidence FROM predictions_raw WHERE model_id = ?",
-                    s_conn,
-                    params=[model_id]
-                )
-                s_conn.close()
+                with get_sqlite_conn(registry_db_path) as s_conn:
+                    df_pred = pd.read_sql_query(
+                        "SELECT timestamp, model_id, prediction, confidence FROM predictions_raw WHERE model_id = ?",
+                        s_conn,
+                        params=[model_id]
+                    )
                 duck_conn.register("predictions_raw", df_pred)
             except Exception as e:
                 logger.warning(f"Failed to load predictions_raw from sqlite: {e}")
-                # Create empty temp table in duckdb
-                duck_conn.execute("""
-                    CREATE TEMPORARY TABLE IF NOT EXISTS predictions_raw (
-                        timestamp BIGINT,
-                        model_id VARCHAR,
-                        prediction VARCHAR,
-                        confidence DOUBLE
-                    )
-                """)
+                duck_conn.register("predictions_raw", pd.DataFrame(columns=["timestamp", "model_id", "prediction", "confidence"]))
         else:
-            duck_conn.execute("""
-                CREATE TEMPORARY TABLE IF NOT EXISTS predictions_raw (
-                    timestamp BIGINT,
-                    model_id VARCHAR,
-                    prediction VARCHAR,
-                    confidence DOUBLE
-                )
-            """)
+            duck_conn.register("predictions_raw", pd.DataFrame(columns=["timestamp", "model_id", "prediction", "confidence"]))
 
     query = """
         SELECT
@@ -138,6 +125,8 @@ def compute_backtest(
 
             if str(pred_i).lower() == actual_dir:
                 correct_preds += 1
+            elif str(pred_i).lower() not in ["up", "down", "flat"]:
+                logger.warning(f"Unrecognized prediction value: {pred_i}")
 
     win_rate = float(correct_preds / total_preds) if total_preds > 0 else 0.0
 
@@ -185,6 +174,7 @@ def compute_backtest(
     
     if not equity_df.empty:
         # Convert timestamp to pandas datetime format for DuckDB TIMESTAMP compatibility if needed
+        # We assume timestamps are in integer milliseconds (as in ts)
         equity_df["timestamp"] = pd.to_datetime(equity_df["timestamp"], unit="ms", errors="coerce").fillna(
             pd.to_datetime(equity_df["timestamp"], errors="coerce")
         )

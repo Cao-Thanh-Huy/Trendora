@@ -1,8 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import Card from '../Card';
-
-import { Loader2, Activity } from 'lucide-react';
+import { Loader2, Activity, ArrowRight, Zap } from 'lucide-react';
 
 export const getStatusBadgeStyle = (status, isPromoted) => {
   const s = (status || (isPromoted ? 'ACTIVE' : 'STANDBY')).toUpperCase();
@@ -12,7 +10,7 @@ export const getStatusBadgeStyle = (status, isPromoted) => {
     case 'SUCCESS':
       return {
         label: s,
-        bgClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+        badgeClass: 'bg-emerald-500/10 text-emerald-600 ring-1 ring-inset ring-emerald-500/20',
         dotClass: 'bg-emerald-500',
       };
     case 'RETIRED':
@@ -20,7 +18,7 @@ export const getStatusBadgeStyle = (status, isPromoted) => {
     case 'FAILED':
       return {
         label: s,
-        bgClass: 'bg-rose-100 text-rose-800 border-rose-300',
+        badgeClass: 'bg-rose-500/10 text-rose-600 ring-1 ring-inset ring-rose-500/20',
         dotClass: 'bg-rose-500',
       };
     case 'TRAINING':
@@ -30,14 +28,14 @@ export const getStatusBadgeStyle = (status, isPromoted) => {
     case 'STANDBY':
       return {
         label: s,
-        bgClass: 'bg-amber-100 text-amber-800 border-amber-300',
+        badgeClass: 'bg-amber-500/10 text-amber-600 ring-1 ring-inset ring-amber-500/20',
         dotClass: 'bg-amber-500',
       };
     default:
       return {
         label: s,
-        bgClass: 'bg-slate-100 text-slate-700 border-slate-300',
-        dotClass: 'bg-slate-500',
+        badgeClass: 'bg-slate-500/10 text-slate-600 ring-1 ring-inset ring-slate-500/20',
+        dotClass: 'bg-slate-400',
       };
   }
 };
@@ -51,68 +49,107 @@ const ModelCard = ({ model }) => {
 
   const displayModel = activeModel || latestRun;
   const status = isTraining ? 'TRAINING' : (displayModel ? displayModel.status : 'NO_RUNS');
-  
   const statusInfo = getStatusBadgeStyle(status, displayModel?.is_promoted);
   
-  let versionText = 'N/A';
+  let versionText = '—';
   if (displayModel && displayModel.id) {
     const parts = displayModel.id.split('_');
-    if (parts.length > 1) {
-      versionText = parts[parts.length - 1];
-    } else {
-      versionText = displayModel.id;
-    }
+    versionText = parts.length > 1 ? parts[parts.length - 1] : displayModel.id;
   }
 
-  let metricText = 'N/A';
+  let metricsList = [];
   if (displayModel && displayModel.metrics_json) {
     try {
       const parsed = typeof displayModel.metrics_json === 'string' ? JSON.parse(displayModel.metrics_json) : displayModel.metrics_json;
-      if (parsed.sharpe_ratio !== undefined) {
-        metricText = `Sharpe: ${Number(parsed.sharpe_ratio).toFixed(2)}`;
-      } else if (parsed.sharpe !== undefined) {
-        metricText = `Sharpe: ${Number(parsed.sharpe).toFixed(2)}`;
-      } else if (parsed.accuracy !== undefined) {
-        metricText = `Accuracy: ${(Number(parsed.accuracy) * 100).toFixed(1)}%`;
+      const overall = parsed.overall || parsed;
+      
+      if (overall.combined_score !== undefined) {
+        metricsList.push({ label: 'Score', value: Number(overall.combined_score).toFixed(2) });
+      }
+      if (overall.sharpe_ratio !== undefined) {
+        metricsList.push({ label: 'Sharpe', value: Number(overall.sharpe_ratio).toFixed(2) });
+      }
+      if (overall.accuracy !== undefined) {
+        metricsList.push({ label: 'Win Rate', value: `${(Number(overall.accuracy) * 100).toFixed(1)}%` });
+      } else if (overall.win_rate !== undefined) {
+        metricsList.push({ label: 'Win Rate', value: `${(Number(overall.win_rate) * 100).toFixed(1)}%` });
+      }
+      
+      // If we only have old format sharpe
+      if (metricsList.length === 0 && parsed.sharpe !== undefined) {
+        metricsList.push({ label: 'Sharpe', value: Number(parsed.sharpe).toFixed(2) });
       }
     } catch (e) {
-      metricText = 'N/A';
+      // do nothing
     }
   }
 
-  const pulseClass = isTraining ? 'animate-pulse border-yellow-400 border-2' : '';
+  // Use a sleek pulse effect on the whole card if training
+  const trainingBorder = isTraining ? 'border-amber-400/50 shadow-[0_0_15px_rgba(251,191,36,0.3)]' : 'border-slate-200/70 hover:border-indigo-300';
 
   return (
-    <Card className={`flex flex-row justify-between items-center w-full gap-4 hover:-translate-y-1 transition-transform duration-300 ${pulseClass}`}>
-      <div className="flex flex-col gap-2 flex-1">
-        <div className="flex items-center gap-3 flex-wrap">
-          <Activity className="w-5 h-5 text-slate-500" />
-          <h3 className="text-lg font-bold text-slate-800">{prettyName}</h3>
-          
-          <span 
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider border ${statusInfo.bgClass}`}
-            data-testid={`badge-${statusInfo.label.toLowerCase()}`}
-          >
-            {isTraining && <Loader2 className="w-3 h-3 animate-spin" />}
-            {!isTraining && <span className={`w-2 h-2 rounded-full ${statusInfo.dotClass}`} />}
-            {statusInfo.label}
+    <Link 
+      to={`/models/${algoId}`}
+      className={`group relative flex flex-col bg-white rounded-2xl border transition-all duration-300 hover:shadow-lg hover:-translate-y-1 overflow-hidden cursor-pointer ${trainingBorder}`}
+    >
+      {/* Glossy top highlight */}
+      <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent z-10"></div>
+      
+      {/* Content wrapper */}
+      <div className="p-4 flex flex-col h-full relative z-0">
+        
+        {/* Header - Stacked layout to prevent overlap on narrow 5-col grids */}
+        <div className="flex items-start gap-3 mb-4 min-h-[3.5rem]">
+          <div className="flex items-center justify-center w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-50 to-blue-50/50 border border-indigo-100/50 text-indigo-600 shrink-0 shadow-sm mt-0.5">
+            {isTraining ? <Loader2 className="w-4 h-4 animate-spin" /> : <Activity className="w-4 h-4" />}
+          </div>
+          <div className="flex flex-col items-start flex-1 min-w-0">
+            <h3 className="text-sm font-bold text-slate-800 tracking-tight leading-tight group-hover:text-indigo-600 transition-colors line-clamp-2 mb-1.5">
+              {prettyName}
+            </h3>
+            
+            <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold tracking-wider uppercase ${statusInfo.badgeClass}`}>
+              {!isTraining && <span className={`w-1 h-1 rounded-full ${statusInfo.dotClass}`} />}
+              {statusInfo.label}
+            </span>
+          </div>
+        </div>
+
+        {/* Central Metric Focus */}
+        <div className="mt-auto mb-4 flex flex-col gap-2">
+          {metricsList.length > 0 ? (
+            <div className="flex gap-4">
+              {metricsList.slice(0, 2).map((m, idx) => (
+                <div key={idx} className="flex flex-col">
+                  <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-widest mb-0.5">{m.label}</span>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-xl font-black text-slate-800 tracking-tighter">{m.value}</span>
+                    {idx === 0 && (
+                      <span className="text-[9px] font-bold text-indigo-500 bg-indigo-50 px-1 py-0.5 rounded flex items-center gap-0.5">
+                        <Zap className="w-2.5 h-2.5" /> {versionText}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-col">
+              <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-widest mb-0.5">Metric</span>
+              <span className="text-xl font-black text-slate-800 tracking-tighter">—</span>
+            </div>
+          )}
+        </div>
+
+        {/* Footer Area */}
+        <div className="mt-auto pt-3 border-t border-slate-100/80 flex items-center justify-between">
+          <span className="text-[11px] font-semibold text-slate-500 group-hover:text-indigo-600 transition-colors">
+            View Details
           </span>
-        </div>
-        <div className="text-sm text-slate-500 flex flex-wrap gap-4">
-          <span><span className="font-semibold text-slate-700">Type:</span> {displayModel ? displayModel.model_type || prettyName : prettyName}</span>
-          <span><span className="font-semibold text-slate-700">Version:</span> {versionText}</span>
-          <span><span className="font-semibold text-slate-700">Metric:</span> {metricText}</span>
+          <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-indigo-500 group-hover:translate-x-1 transition-all" />
         </div>
       </div>
-      <div className="flex-shrink-0">
-        <Link 
-          to={`/models/${algoId}`}
-          className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-xl shadow-md transition-colors"
-        >
-          View Details
-        </Link>
-      </div>
-    </Card>
+    </Link>
   );
 };
 

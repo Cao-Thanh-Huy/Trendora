@@ -73,7 +73,24 @@ def train_all_models():
 
 def run_train_all_job():
     models = list(ModelFactory._registry.keys())
-    for prefix in models:
+    total = len(models)
+    
+    status = {
+        "status": "running",
+        "progress": f"0/{total}",
+        "current_model": "",
+        "errors": [],
+        "completed": [],
+        "last_updated": int(time.time())
+    }
+    update_status(status)
+    
+    for i, prefix in enumerate(models):
+        status["current_model"] = prefix
+        status["progress"] = f"{i}/{total}"
+        status["last_updated"] = int(time.time())
+        update_status(status)
+        
         model_id = f"{prefix}_v1"
         try:
             insert_training_placeholder(model_id)
@@ -82,8 +99,30 @@ def run_train_all_job():
             if hasattr(module, 'train_model'):
                 print(f"Training {model_id}...")
                 module.train_model() # This saves as ACTIVE
+                status["completed"].append(prefix)
             else:
                 print(f"Skipping {model_id}, no train_model found.")
         except Exception as e:
-            print(f"Failed to train {model_id}: {e}")
+            err_msg = str(e)
+            status["errors"].append({prefix: err_msg})
+            print(f"Failed to train {model_id}: {err_msg}")
+            
+            # Set to FAILED in registry
+            from core_engine.storage.sqlite_conn import get_sqlite_conn
+            import os
+            sqlite_path = os.path.join(os.path.dirname(__file__), '../../data/registry.db')
+            try:
+                conn = get_sqlite_conn(sqlite_path)
+                cursor = conn.cursor()
+                cursor.execute("UPDATE models SET status = 'FAILED' WHERE id = ?", (model_id,))
+                conn.commit()
+                conn.close()
+            except Exception as inner_e:
+                print(f"Failed to update status to FAILED for {model_id}: {inner_e}")
+            
+    status["status"] = "finished"
+    status["progress"] = f"{total}/{total}"
+    status["current_model"] = ""
+    status["last_updated"] = int(time.time())
+    update_status(status)
 

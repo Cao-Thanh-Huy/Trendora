@@ -13,8 +13,13 @@ def evaluate(predictions: pl.Series, actuals: pl.Series, prices: pl.Series, n_sp
         returns_arr[1:] = (price_arr[1:] - price_arr[:-1]) / price_arr[:-1]
     returns = pl.Series("returns", returns_arr)
     
-    net_returns = apply_trading_costs(returns, predictions, taker_fee_pct, spread_pct)
+    dir_map = {"up": 1, "down": -1, "flat": 0}
+    pos_arr = np.array([dir_map.get(x, 0) for x in predictions.to_list()])
+    positions_num = pl.Series("positions", pos_arr)
+    
+    net_returns = apply_trading_costs(returns, positions_num, taker_fee_pct, spread_pct)
     overall_metrics = calculate_metrics(predictions, actuals, net_returns)
+    overall_metrics["combined_score"] = overall_metrics.get("accuracy", 0) * 0.7 + overall_metrics.get("f1_macro", 0) * 0.3
     
     windows = generate_expanding_windows(data_len, n_splits)
     window_metrics = []
@@ -25,6 +30,7 @@ def evaluate(predictions: pl.Series, actuals: pl.Series, prices: pl.Series, n_sp
         test_ret = net_returns.gather(test_idx)
         
         metrics = calculate_metrics(test_pred, test_actual, test_ret)
+        metrics["combined_score"] = metrics.get("accuracy", 0) * 0.7 + metrics.get("f1_macro", 0) * 0.3
         window_metrics.append(metrics)
         
     return {

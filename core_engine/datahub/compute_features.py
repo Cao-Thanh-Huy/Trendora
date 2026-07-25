@@ -27,7 +27,7 @@ def compute_features_m1():
     
     feature_names = [feat.get("name") for feat in feature_list]
     select_cols = ["ts"] + feature_names
-    df_insert = df_insert.select(select_cols)
+    df_insert = df_insert.select(select_cols).with_columns(pl.col("ts").cast(pl.Int64))
     
     conn.execute("DROP TABLE IF EXISTS features_m1")
     
