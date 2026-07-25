@@ -2,6 +2,8 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import Card from '../Card';
 
+import { Loader2, Activity } from 'lucide-react';
+
 export const getStatusBadgeStyle = (status, isPromoted) => {
   const s = (status || (isPromoted ? 'ACTIVE' : 'STANDBY')).toUpperCase();
   switch (s) {
@@ -41,14 +43,31 @@ export const getStatusBadgeStyle = (status, isPromoted) => {
 };
 
 const ModelCard = ({ model }) => {
-  const statusInfo = getStatusBadgeStyle(model.status, model.is_promoted);
-  const modelId = model.model_id || model.id || '1';
-  const modelName = model.name || model.id || `Model ${modelId}`;
+  const algoId = model.algorithm_prefix;
+  const prettyName = model.pretty_name;
+  const activeModel = model.active_model;
+  const isTraining = model.is_training;
+  const latestRun = model.latest_run;
 
-  let metricText = model.metric;
-  if (!metricText && model.metrics_json) {
+  const displayModel = activeModel || latestRun;
+  const status = isTraining ? 'TRAINING' : (displayModel ? displayModel.status : 'NO_RUNS');
+  
+  const statusInfo = getStatusBadgeStyle(status, displayModel?.is_promoted);
+  
+  let versionText = 'N/A';
+  if (displayModel && displayModel.id) {
+    const parts = displayModel.id.split('_');
+    if (parts.length > 1) {
+      versionText = parts[parts.length - 1];
+    } else {
+      versionText = displayModel.id;
+    }
+  }
+
+  let metricText = 'N/A';
+  if (displayModel && displayModel.metrics_json) {
     try {
-      const parsed = typeof model.metrics_json === 'string' ? JSON.parse(model.metrics_json) : model.metrics_json;
+      const parsed = typeof displayModel.metrics_json === 'string' ? JSON.parse(displayModel.metrics_json) : displayModel.metrics_json;
       if (parsed.sharpe_ratio !== undefined) {
         metricText = `Sharpe: ${Number(parsed.sharpe_ratio).toFixed(2)}`;
       } else if (parsed.sharpe !== undefined) {
@@ -60,30 +79,34 @@ const ModelCard = ({ model }) => {
       metricText = 'N/A';
     }
   }
-  if (!metricText) metricText = 'N/A';
+
+  const pulseClass = isTraining ? 'animate-pulse border-yellow-400 border-2' : '';
 
   return (
-    <Card className="flex flex-row justify-between items-center w-full gap-4 hover:-translate-y-1 transition-transform duration-300">
+    <Card className={`flex flex-row justify-between items-center w-full gap-4 hover:-translate-y-1 transition-transform duration-300 ${pulseClass}`}>
       <div className="flex flex-col gap-2 flex-1">
         <div className="flex items-center gap-3 flex-wrap">
-          <h3 className="text-lg font-bold text-slate-800">{modelName}</h3>
+          <Activity className="w-5 h-5 text-slate-500" />
+          <h3 className="text-lg font-bold text-slate-800">{prettyName}</h3>
+          
           <span 
             className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider border ${statusInfo.bgClass}`}
             data-testid={`badge-${statusInfo.label.toLowerCase()}`}
           >
-            <span className={`w-2 h-2 rounded-full ${statusInfo.dotClass}`} />
+            {isTraining && <Loader2 className="w-3 h-3 animate-spin" />}
+            {!isTraining && <span className={`w-2 h-2 rounded-full ${statusInfo.dotClass}`} />}
             {statusInfo.label}
           </span>
         </div>
         <div className="text-sm text-slate-500 flex flex-wrap gap-4">
-          <span><span className="font-semibold text-slate-700">Type:</span> {model.model_type || 'Machine Learning'}</span>
-          <span><span className="font-semibold text-slate-700">Version:</span> {model.version || 'v1.0'}</span>
+          <span><span className="font-semibold text-slate-700">Type:</span> {displayModel ? displayModel.model_type || prettyName : prettyName}</span>
+          <span><span className="font-semibold text-slate-700">Version:</span> {versionText}</span>
           <span><span className="font-semibold text-slate-700">Metric:</span> {metricText}</span>
         </div>
       </div>
       <div className="flex-shrink-0">
         <Link 
-          to={`/models/${modelId}`}
+          to={`/models/${algoId}`}
           className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-xl shadow-md transition-colors"
         >
           View Details

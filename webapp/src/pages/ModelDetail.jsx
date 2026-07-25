@@ -3,51 +3,163 @@ import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import Card from '../components/Card';
 import { getStatusBadgeStyle } from '../components/models/ModelCard';
+import { Activity, RefreshCw } from 'lucide-react';
+
+const ALGORITHMS = {
+  catboost: 'CatBoost',
+  extratrees: 'Extra Trees',
+  knn: 'KNN',
+  lightgbm: 'LightGBM',
+  logreg: 'Logistic Regression',
+  randomforest: 'Random Forest',
+  ridge: 'Ridge',
+  sarimax: 'SARIMAX',
+  svm: 'SVM',
+  xgboost: 'XGBoost',
+};
 
 const ModelDetail = () => {
-  const { id } = useParams();
+  const { algorithmId } = useParams();
   const navigate = useNavigate();
-  const [model, setModel] = useState(null);
+  const [activeModel, setActiveModel] = useState(null);
+  const [historyModels, setHistoryModels] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [promoting, setPromoting] = useState(null);
 
-  useEffect(() => {
+  const prettyName = ALGORITHMS[algorithmId] || algorithmId;
+
+  const fetchModels = () => {
     setLoading(true);
-    axios.get(`/api/models/${id}`)
+    axios.get('/api/models')
       .then(res => {
-        setModel(res.data?.data || res.data);
+        const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+        
+        // Filter runs for this algorithm
+        const runs = data.filter(m => (m.id || '').startsWith(algorithmId));
+        
+        const active = runs.find(m => (m.status || '').toUpperCase() === 'ACTIVE');
+        
+        // Exclude active from history, sort by last_trained desc, take top 3
+        const history = runs
+          .filter(m => m.id !== active?.id)
+          .sort((a, b) => new Date(b.last_trained || 0) - new Date(a.last_trained || 0))
+          .slice(0, 3);
+          
+        setActiveModel(active);
+        setHistoryModels(history);
         setLoading(false);
       })
       .catch(err => {
-        console.error("Error fetching model details", err);
-        // Fallback for UI if API is not ready
-        setModel({
-          model_id: id,
-          name: `Model ${id}`,
-          model_type: 'LightGBM',
-          status: 'SHADOW',
-          version: 'v1.1',
-          created_at: new Date().toISOString(),
-          hyperparameters_json: JSON.stringify({ learning_rate: 0.05, max_depth: 6, n_estimators: 100 }),
-          metrics_json: JSON.stringify({ rmse: 0.045, mae: 0.032, r2_score: 0.85 }),
-          description: 'A shadow model evaluating new hyperparameters.'
-        });
+        console.error("Error fetching models", err);
+        setError("Error loading model data");
         setLoading(false);
       });
-  }, [id]);
+  };
 
-  if (loading) return <div className="p-8 text-slate-500">Loading model details...</div>;
-  if (error && !model) return <div className="p-8 text-red-500">Error loading model</div>;
-  if (!model) return <div className="p-8 text-slate-500">Model not found</div>;
+  useEffect(() => {
+    fetchModels();
+  }, [algorithmId]);
 
-  const statusInfo = getStatusBadgeStyle(model.status, model.is_promoted);
+  const handleForcePromote = (modelId) => {
+    setPromoting(modelId);
+    axios.post(`/api/models/${modelId}/force_promote`)
+      .then(() => {
+        fetchModels();
+        setPromoting(null);
+      })
+      .catch(err => {
+        console.error("Error force promoting model", err);
+        setPromoting(null);
+      });
+  };
 
-  // Parse JSON fields
-  let params = {};
-  try { params = model.hyperparameters_json ? JSON.parse(model.hyperparameters_json) : {}; } catch(e) {}
-  
-  let metrics = {};
-  try { metrics = model.metrics_json ? JSON.parse(model.metrics_json) : {}; } catch(e) {}
+  if (loading && !activeModel && historyModels.length === 0) {
+    return <div className="p-8 text-slate-500 flex items-center gap-2"><RefreshCw className="animate-spin w-5 h-5"/> Loading algorithm details...</div>;
+  }
+  if (error && !activeModel && historyModels.length === 0) return <div className="p-8 text-red-500">Error loading algorithm</div>;
+
+  const displayModel = activeModel || historyModels[0]; // fallback if no active
+
+  if (!displayModel) {
+    return (
+      <div className="p-8 space-y-4">
+        <button onClick={() => navigate('/models')} className="text-blue-500 hover:underline">&larr; Back to Models</button>
+        <h1 className="text-2xl font-bold text-slate-800">{prettyName}</h1>
+        <div className="text-slate-500">No runs found for this algorithm.</div>
+      </div>
+    );
+  }
+
+  const renderModelSummary = (modelToRender, isHistory = false) => {
+    const statusInfo = getStatusBadgeStyle(modelToRender.status, modelToRender.is_promoted);
+    let params = {};
+    try { params = modelToRender.best_params_json ? JSON.parse(modelToRender.best_params_json) : {}; } catch(e) {}
+    if (Object.keys(params).length === 0) {
+      try { params = modelToRender.hyperparameters_json ? JSON.parse(modelToRender.hyperparameters_json) : {}; } catch(e) {}
+    }
+    let metrics = {};
+    try { metrics = modelToRender.metrics_json ? JSON.parse(modelToRender.metrics_json) : {}; } catch(e) {}
+    
+    let versionText = 'N/A';
+    if (modelToRender.id) {
+      const parts = modelToRender.id.split('_');
+      versionText = parts.length > 1 ? parts[parts.length - 1] : modelToRender.id;
+    }
+
+    return (
+      <div className={`space-y-6 ${isHistory ? 'p-6 bg-slate-50/50 rounded-2xl border border-slate-100' : ''}`}>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="flex flex-col gap-1">
+            <span className="text-sm text-slate-500 font-semibold">Run ID / Version</span>
+            <span className="text-md font-bold text-slate-800">{modelToRender.id}</span>
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="text-sm text-slate-500 font-semibold">Status</span>
+            <div>
+              <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider border ${statusInfo.bgClass}`}>
+                <span className={`w-2 h-2 rounded-full ${statusInfo.dotClass}`} />
+                {statusInfo.label}
+              </span>
+            </div>
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="text-sm text-slate-500 font-semibold">Last Trained</span>
+            <span className="text-md font-semibold text-slate-700">{modelToRender.last_trained ? new Date(modelToRender.last_trained).toLocaleString() : 'N/A'}</span>
+          </div>
+        </div>
+
+        {Object.keys(metrics).length > 0 && (
+          <div className="mt-4">
+            <span className="text-sm text-slate-500 font-semibold block mb-2">Metrics</span>
+            <div className="flex flex-wrap gap-3">
+              {Object.entries(metrics).map(([key, val]) => (
+                <div key={key} className="px-4 py-2 bg-white rounded-xl border border-slate-200 shadow-sm flex items-center gap-2">
+                  <span className="text-xs font-semibold text-slate-500 capitalize">{key.replace(/_/g, ' ')}</span>
+                  <span className="text-sm font-bold text-slate-800">
+                    {typeof val === 'number' ? Number(val).toLocaleString(undefined, { maximumFractionDigits: 4 }) : String(val)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        
+        {isHistory && (
+          <div className="pt-4 mt-2 border-t border-slate-200">
+            <button 
+              onClick={() => handleForcePromote(modelToRender.id)}
+              disabled={promoting === modelToRender.id}
+              className="px-4 py-2 bg-rose-500 hover:bg-rose-600 active:bg-rose-700 text-white font-bold text-sm rounded-xl transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+            >
+              {promoting === modelToRender.id && <RefreshCw className="w-4 h-4 animate-spin" />}
+              Force Promote (Rollback)
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-6 relative max-w-5xl mx-auto">
@@ -59,83 +171,29 @@ const ModelDetail = () => {
         >
           <svg className="w-6 h-6 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
         </button>
-        <h1 className="text-3xl font-bold text-slate-800">Model Details</h1>
+        <Activity className="w-8 h-8 text-blue-500" />
+        <h1 className="text-3xl font-bold text-slate-800">{prettyName} Details</h1>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          <Card title="Overview">
-            <div className="flex items-center justify-between mb-4 pb-4 border-b border-slate-100">
-              <span className="text-sm text-slate-500 font-semibold">Name</span>
-              <span className="text-lg font-bold text-slate-800">{model.name || `Model ${model.model_id}`}</span>
-            </div>
-            <div className="flex items-center justify-between mb-4 pb-4 border-b border-slate-100">
-              <span className="text-sm text-slate-500 font-semibold">Status</span>
-              <span className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider border ${statusInfo.bgClass}`}>
-                <span className={`w-2 h-2 rounded-full ${statusInfo.dotClass}`} />
-                {statusInfo.label}
-              </span>
-            </div>
-            <div className="flex items-center justify-between mb-4 pb-4 border-b border-slate-100">
-              <span className="text-sm text-slate-500 font-semibold">Type</span>
-              <span className="text-md font-semibold text-slate-700">{model.model_type || 'Unknown Type'}</span>
-            </div>
-            <div className="flex items-center justify-between mb-4 pb-4 border-b border-slate-100">
-              <span className="text-sm text-slate-500 font-semibold">Version</span>
-              <span className="text-md font-semibold text-slate-700">{model.version || 'v1.0'}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-slate-500 font-semibold">Created At</span>
-              <span className="text-md font-semibold text-slate-700">{model.created_at ? new Date(model.created_at).toLocaleString() : 'N/A'}</span>
-            </div>
-            {model.description && (
-              <div className="mt-6 pt-4 border-t border-slate-100">
-                <p className="text-sm text-slate-600 leading-relaxed">{model.description}</p>
-              </div>
-            )}
-          </Card>
-
-          <Card title="Hyperparameters">
-            {Object.keys(params).length > 0 ? (
-              <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200">
-                      <th className="py-3 px-4 text-sm font-semibold text-slate-600">Parameter</th>
-                      <th className="py-3 px-4 text-sm font-semibold text-slate-600">Value</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {Object.entries(params).map(([key, val], idx) => (
-                      <tr key={key} className={`border-b border-slate-100 ${idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'}`}>
-                        <td className="py-3 px-4 text-sm font-medium text-slate-700">{key}</td>
-                        <td className="py-3 px-4 text-sm text-slate-600">{String(val)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <p className="text-sm text-slate-400">No hyperparameters found.</p>
-            )}
+          <Card title={activeModel ? "Active Model Overview" : "Latest Run Overview"}>
+            {renderModelSummary(displayModel, false)}
           </Card>
         </div>
 
         <div className="space-y-6">
-          <Card title="Performance Metrics">
-            {Object.keys(metrics).length > 0 ? (
-              <div className="flex flex-col gap-4">
-                {Object.entries(metrics).map(([key, val]) => (
-                  <div key={key} className="p-4 bg-slate-50 rounded-2xl flex justify-between items-center border border-slate-100">
-                    <span className="text-sm font-semibold text-slate-500 capitalize">{key.replace(/_/g, ' ')}</span>
-                    <span className="text-lg font-bold text-slate-800">
-                      {typeof val === 'number' ? Number(val).toLocaleString(undefined, { maximumFractionDigits: 4 }) : String(val)}
-                    </span>
+          <Card title="History (Top 3)">
+            {historyModels.length > 0 ? (
+              <div className="flex flex-col gap-6">
+                {historyModels.map(hm => (
+                  <div key={hm.id}>
+                    {renderModelSummary(hm, true)}
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-slate-400">No metrics available.</p>
+              <p className="text-sm text-slate-400 p-4 text-center">No history available for this algorithm.</p>
             )}
           </Card>
         </div>

@@ -25,11 +25,11 @@ function App() {
             <Route path="/datahub" element={<DataHub />} />
             <Route path="/feature-selector" element={<FeatureSelector />} />
             <Route path="/models" element={<Models />} />
-            <Route path="/models/:id" element={<ModelDetail />} />
-            <Route path="/metrics" element={<ModelMetrics />} />
+            <Route path="/models/:algorithmId" element={<ModelDetail />} />
+            <Route path="/model-metrics" element={<ModelMetrics />} />
             <Route path="/backtest" element={<Backtest />} />
             <Route path="/live" element={<LivePredictions />} />
-            <Route path="/aggregator" element={<AggregatorConfig />} />
+            <Route path="/aggregator-config" element={<AggregatorConfig />} />
             <Route path="/jobs" element={<JobsLogs />} />
           </Routes>
         </main>

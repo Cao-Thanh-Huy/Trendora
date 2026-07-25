@@ -3,17 +3,17 @@ import axios from 'axios';
 import ModelsGrid from '../components/models/ModelsGrid';
 import PromotionTimeline from '../components/promotions/PromotionTimeline';
 
-const dummyModels = [
-  { model_id: '1', name: 'LightGBM Alpha', status: 'ACTIVE', model_type: 'Gradient Boosting', version: 'v1.2', metric: 'Sharpe: 1.8' },
-  { model_id: '2', name: 'XGBoost Beta', status: 'TRAINING', model_type: 'Gradient Boosting', version: 'v1.3', metric: 'Sharpe: 1.6' },
-  { model_id: '3', name: 'RandomForest V1', status: 'RETIRED', model_type: 'Random Forest', version: 'v1.0', metric: 'Sharpe: 0.9' },
-  { model_id: '4', name: 'SVM Classifier', status: 'PROMOTED', model_type: 'SVM', version: 'v1.1', metric: 'Sharpe: 1.4' },
-  { model_id: '5', name: 'CatBoost Omega', status: 'FAILED', model_type: 'Gradient Boosting', version: 'v2.0', metric: 'Sharpe: 1.9' },
-  { model_id: '6', name: 'DeepNN v2', status: 'REJECTED', model_type: 'Neural Net', version: 'v2.1', metric: 'Sharpe: 1.1' },
-  { model_id: '7', name: 'Logistic Reg Base', status: 'WARNING', model_type: 'Linear', version: 'v1.0', metric: 'Sharpe: 0.8' },
-  { model_id: '8', name: 'KNN Neighbours', status: 'SUCCESS', model_type: 'Instance-based', version: 'v1.0', metric: 'Sharpe: 1.5' },
-  { model_id: '9', name: 'GradientBoosting v3', status: 'SHADOW', model_type: 'Gradient Boosting', version: 'v3.0', metric: 'Sharpe: 1.7' },
-  { model_id: '10', name: 'ExtraTrees Delta', status: 'ACTIVE', model_type: 'Ensemble', version: 'v1.4', metric: 'Sharpe: 1.65' },
+const ALGORITHMS = [
+  { id: 'catboost', name: 'CatBoost' },
+  { id: 'extratrees', name: 'Extra Trees' },
+  { id: 'knn', name: 'KNN' },
+  { id: 'lightgbm', name: 'LightGBM' },
+  { id: 'logreg', name: 'Logistic Regression' },
+  { id: 'randomforest', name: 'Random Forest' },
+  { id: 'ridge', name: 'Ridge' },
+  { id: 'sarimax', name: 'SARIMAX' },
+  { id: 'svm', name: 'SVM' },
+  { id: 'xgboost', name: 'XGBoost' },
 ];
 
 const Models = () => {
@@ -21,20 +21,47 @@ const Models = () => {
   const [isTrainingAll, setIsTrainingAll] = useState(false);
   const [trainStatus, setTrainStatus] = useState(null);
 
-  useEffect(() => {
+  const fetchModels = () => {
     axios.get('/api/models')
       .then(res => {
         const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
-        if (data.length === 0) {
-          setModels(dummyModels);
-        } else {
-          setModels(data);
-        }
+        
+        const grouped = ALGORITHMS.map(algo => {
+          const runs = data.filter(m => (m.id || '').startsWith(algo.id));
+          const activeModel = runs.find(m => (m.status || '').toUpperCase() === 'ACTIVE');
+          const isTraining = runs.some(m => (m.status || '').toUpperCase() === 'TRAINING');
+          const latestRun = runs.length > 0 
+            ? [...runs].sort((a,b) => new Date(b.last_trained || 0) - new Date(a.last_trained || 0))[0] 
+            : null;
+
+          return {
+            algorithm_prefix: algo.id,
+            pretty_name: algo.name,
+            active_model: activeModel,
+            is_training: isTraining,
+            latest_run: latestRun,
+            runs: runs
+          };
+        });
+        
+        setModels(grouped);
       })
       .catch(err => {
         console.error("Error fetching models", err);
-        setModels(dummyModels);
+        const grouped = ALGORITHMS.map(algo => ({
+          algorithm_prefix: algo.id,
+          pretty_name: algo.name,
+          active_model: null,
+          is_training: false,
+          latest_run: null,
+          runs: []
+        }));
+        setModels(grouped);
       });
+  };
+
+  useEffect(() => {
+    fetchModels();
   }, []);
 
   useEffect(() => {
@@ -45,20 +72,22 @@ const Models = () => {
           .then(res => {
             if (res.data.status === 'running') {
               setTrainStatus(res.data);
+              // Fetch models to update UI during training if needed
+              fetchModels();
             } else {
               setTrainStatus(null);
               setIsTrainingAll(false);
+              fetchModels(); // final fetch
             }
           })
           .catch(err => {
-            // Mock behavior for UI demo if API doesn't exist
             setTrainStatus(prev => {
               const nextStep = prev ? prev.step + 1 : 1;
               if (nextStep > 10) {
                 setIsTrainingAll(false);
                 return null;
               }
-              return { step: nextStep, total: 10, current_model: dummyModels[nextStep - 1].name };
+              return { step: nextStep, total: 10, current_model: ALGORITHMS[nextStep - 1].name };
             });
           });
       }, 5000);
@@ -68,7 +97,7 @@ const Models = () => {
 
   const handleTrainAll = () => {
     setIsTrainingAll(true);
-    setTrainStatus({ step: 1, total: 10, current_model: dummyModels[0].name });
+    setTrainStatus({ step: 1, total: 10, current_model: ALGORITHMS[0].name });
     
     axios.post('/api/models/train_all')
       .catch(err => console.error("Error starting train_all", err));
