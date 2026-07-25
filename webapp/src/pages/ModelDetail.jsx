@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import Card from '../components/Card';
+import { getStatusBadgeStyle } from '../components/models/ModelCard';
 
 const ModelDetail = () => {
   const { id } = useParams();
@@ -24,7 +25,7 @@ const ModelDetail = () => {
           model_id: id,
           name: `Model ${id}`,
           model_type: 'LightGBM',
-          status: 'Shadow',
+          status: 'SHADOW',
           version: 'v1.1',
           created_at: new Date().toISOString(),
           hyperparameters_json: JSON.stringify({ learning_rate: 0.05, max_depth: 6, n_estimators: 100 }),
@@ -39,16 +40,7 @@ const ModelDetail = () => {
   if (error && !model) return <div className="p-8 text-red-500">Error loading model</div>;
   if (!model) return <div className="p-8 text-slate-500">Model not found</div>;
 
-  const isShadow = model.status?.toLowerCase() === 'shadow';
-  const isActive = model.status?.toLowerCase() === 'active' || model.is_promoted;
-  const isRetired = model.status?.toLowerCase() === 'retired';
-  
-  const statusColor = isActive ? 'bg-blue-100 text-blue-700' :
-                      isRetired ? 'bg-red-100 text-red-700' :
-                      isShadow ? 'bg-yellow-100 text-yellow-700' :
-                      'bg-slate-100 text-slate-700';
-
-  const statusText = model.status || (model.is_promoted ? 'Active' : 'Standby');
+  const statusInfo = getStatusBadgeStyle(model.status, model.is_promoted);
 
   // Parse JSON fields
   let params = {};
@@ -79,8 +71,9 @@ const ModelDetail = () => {
             </div>
             <div className="flex items-center justify-between mb-4 pb-4 border-b border-slate-100">
               <span className="text-sm text-slate-500 font-semibold">Status</span>
-              <span className={`px-4 py-1.5 rounded-xl text-sm font-bold uppercase tracking-wider ${statusColor}`}>
-                {statusText}
+              <span className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider border ${statusInfo.bgClass}`}>
+                <span className={`w-2 h-2 rounded-full ${statusInfo.dotClass}`} />
+                {statusInfo.label}
               </span>
             </div>
             <div className="flex items-center justify-between mb-4 pb-4 border-b border-slate-100">
