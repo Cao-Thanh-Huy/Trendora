@@ -1,9 +1,11 @@
 import os
-from .duckdb_conn import get_duckdb_conn
+from .duckdb_conn import get_duckdb_conn, init_duckdb
 from .sqlite_conn import get_sqlite_conn
+from core_engine.models.registry import init_registry_db
 
 def init_db():
     duck_conn = get_duckdb_conn()
+    init_duckdb(duck_conn)
     
     # DuckDB tables
     duck_conn.execute("""
@@ -64,54 +66,5 @@ def init_db():
 
     # registry.db
     registry_db_path = os.path.join(os.path.dirname(__file__), '../../data/registry.db')
-    registry_conn = get_sqlite_conn(registry_db_path)
-    registry_conn.execute("""
-        CREATE TABLE IF NOT EXISTS models (
-            id TEXT PRIMARY KEY,
-            status TEXT,
-            last_trained BIGINT,
-            best_params_json TEXT,
-            metrics_json TEXT,
-            artifact_path TEXT
-        )
-    """)
-    registry_conn.execute("""
-        CREATE TABLE IF NOT EXISTS predictions_raw (
-            timestamp BIGINT,
-            model_id TEXT,
-            prediction TEXT,
-            confidence DOUBLE,
-            PRIMARY KEY (timestamp, model_id)
-        )
-    """)
-    registry_conn.execute("""
-        CREATE TABLE IF NOT EXISTS final_signals (
-            timestamp BIGINT PRIMARY KEY,
-            direction TEXT,
-            confidence DOUBLE,
-            contributing_models_json TEXT,
-            weights_used_json TEXT
-        )
-    """)
-    registry_conn.execute("""
-        CREATE TABLE IF NOT EXISTS promotion_log (
-            model_id TEXT,
-            decision TEXT,
-            improvement_pct DOUBLE,
-            warning BOOLEAN,
-            timestamp BIGINT
-        )
-    """)
-    registry_conn.execute("""
-        CREATE TABLE IF NOT EXISTS feature_sets (
-            id TEXT PRIMARY KEY,
-            version INTEGER,
-            created_at BIGINT,
-            epsilon DOUBLE,
-            features_json TEXT,
-            eval_score_json TEXT,
-            is_active BOOLEAN
-        )
-    """)
-    registry_conn.commit()
-    registry_conn.close()
+    init_registry_db(registry_db_path)
+

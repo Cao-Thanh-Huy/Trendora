@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict
 from filelock import FileLock
 from typing import List, Dict, Any, Optional
 from core_engine.storage.sqlite_conn import get_sqlite_conn
+
 REGISTRY_DB_PATH = os.path.join(os.path.dirname(__file__), '../../data/registry.db')
 LOCK_PATH = REGISTRY_DB_PATH + ".lock"
 
@@ -47,10 +48,104 @@ class FeatureSetDef(BaseModel):
     eval_score: Dict[str, float]
     is_active: bool
 
+class PromotionLogRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    model_id: str
+    date: str
+    status: str
+    reason: str = ""
+    win_rate_old: float = 0.0
+    win_rate_new: float = 0.0
+    improvement_pct: float = 0.0
+    warning: bool = False
+    timestamp: int
+
+def init_registry_db(db_path: Optional[str] = None):
+    path = db_path or REGISTRY_DB_PATH
+    lock_p = path + ".lock" if db_path else LOCK_PATH
+    with FileLock(lock_p, timeout=30):
+        conn = get_sqlite_conn(path)
+        cursor = conn.cursor()
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS models (
+                id TEXT PRIMARY KEY,
+                status TEXT,
+                last_trained BIGINT,
+                best_params_json TEXT,
+                metrics_json TEXT,
+                artifact_path TEXT
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS predictions_raw (
+                timestamp BIGINT,
+                model_id TEXT,
+                prediction TEXT,
+                confidence DOUBLE,
+                PRIMARY KEY (timestamp, model_id)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS final_signals (
+                timestamp BIGINT PRIMARY KEY,
+                direction TEXT,
+                confidence DOUBLE,
+                contributing_models_json TEXT,
+                weights_used_json TEXT
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS promotion_logs (
+                id TEXT PRIMARY KEY,
+                model_id TEXT NOT NULL,
+                date TEXT NOT NULL,
+                status TEXT NOT NULL,
+                reason TEXT,
+                win_rate_old DOUBLE,
+                win_rate_new DOUBLE,
+                improvement_pct DOUBLE,
+                warning INTEGER,
+                timestamp BIGINT NOT NULL
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS feature_sets (
+                id TEXT PRIMARY KEY,
+                version INTEGER,
+                created_at BIGINT,
+                epsilon DOUBLE,
+                features_json TEXT,
+                eval_score_json TEXT,
+                is_active BOOLEAN
+            )
+        """)
+        conn.commit()
+        conn.close()
+
 def get_active_models():
     conn = get_sqlite_conn(REGISTRY_DB_PATH)
     cursor = conn.cursor()
     cursor.execute("SELECT id, status, last_trained, best_params_json, metrics_json, artifact_path FROM models WHERE status = 'active'")
+    rows = cursor.fetchall()
+    conn.close()
+    
+    models = []
+    for row in rows:
+        models.append(ModelMetadata(
+            id=row[0],
+            status=row[1],
+            last_trained=row[2],
+            best_params_json=row[3],
+            metrics_json=row[4],
+            artifact_path=row[5]
+        ))
+    return models
+
+def get_all_models() -> List[ModelMetadata]:
+    conn = get_sqlite_conn(REGISTRY_DB_PATH)
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, status, last_trained, best_params_json, metrics_json, artifact_path FROM models")
     rows = cursor.fetchall()
     conn.close()
     
@@ -161,3 +256,63 @@ def update_model_status(model_id: str, status: str):
         conn.commit()
         conn.close()
 
+def save_promotion_log(record: PromotionLogRecord):
+    with FileLock(LOCK_PATH, timeout=30):
+        conn = get_sqlite_conn(REGISTRY_DB_PATH)
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT OR REPLACE INTO promotion_logs (id, model_id, date, status, reason, win_rate_old, win_rate_new, improvement_pct, warning, timestamp)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (record.id, record.model_id, record.date, record.status, record.reason, record.win_rate_old, record.win_rate_new, record.improvement_pct, int(record.warning), record.timestamp))
+        conn.commit()
+        conn.close()
+
+def get_promotion_logs(model_id: Optional[str] = None) -> List[PromotionLogRecord]:
+    conn = get_sqlite_conn(REGISTRY_DB_PATH)
+    cursor = conn.cursor()
+    if model_id:
+        cursor.execute("""
+            SELECT id, model_id, date, status, reason, win_rate_old, win_rate_new, improvement_pct, warning, timestamp
+            FROM promotion_logs WHERE model_id = ? ORDER BY timestamp DESC
+        """, (model_id,))
+    else:
+        cursor.execute("""
+            SELECT id, model_id, date, status, reason, win_rate_old, win_rate_new, improvement_pct, warning, timestamp
+            FROM promotion_logs ORDER BY timestamp DESC
+        """)
+    rows = cursor.fetchall()
+    conn.close()
+    
+    logs = []
+    for row in rows:
+        logs.append(PromotionLogRecord(
+            id=row[0],
+            model_id=row[1],
+            date=row[2],
+            status=row[3],
+            reason=row[4] or "",
+            win_rate_old=row[5] or 0.0,
+            win_rate_new=row[6] or 0.0,
+            improvement_pct=row[7] or 0.0,
+            warning=bool(row[8]),
+            timestamp=row[9]
+        ))
+    return logs
+
+def enforce_model_retention(algorithm_prefix: str, max_retained: int = 3):
+    models = get_all_models()
+    matching_models = [m for m in models if m.id.startswith(algorithm_prefix) and m.status != "retired"]
+    
+    def get_win_rate(m: ModelMetadata) -> float:
+        try:
+            metrics = json.loads(m.metrics_json)
+            return float(metrics.get("win_rate", 0.0))
+        except Exception:
+            return 0.0
+
+    matching_models.sort(key=lambda m: (get_win_rate(m), m.last_trained), reverse=True)
+
+    if len(matching_models) > max_retained:
+        to_retire = matching_models[max_retained:]
+        for m in to_retire:
+            update_model_status(m.id, "retired")

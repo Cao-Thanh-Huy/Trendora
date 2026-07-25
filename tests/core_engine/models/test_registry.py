@@ -1,28 +1,24 @@
 import os
 import sqlite3
+import json
 import pytest
 from core_engine.models.registry import (
     insert_training_placeholder,
     update_model_status,
+    save_model_metadata,
+    ModelMetadata,
+    PromotionLogRecord,
+    save_promotion_log,
+    get_promotion_logs,
+    enforce_model_retention,
+    init_registry_db,
 )
 
 @pytest.fixture(autouse=True)
 def setup_db():
     db_path = os.path.join(os.path.dirname(__file__), '../../../data/registry.db')
     os.makedirs(os.path.dirname(db_path), exist_ok=True)
-    conn = sqlite3.connect(db_path)
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS models (
-            id TEXT PRIMARY KEY,
-            status TEXT,
-            last_trained BIGINT,
-            best_params_json TEXT,
-            metrics_json TEXT,
-            artifact_path TEXT
-        )
-    """)
-    conn.commit()
-    conn.close()
+    init_registry_db(db_path)
 
 def test_insert_training_placeholder():
     insert_training_placeholder("test_model_v1")
@@ -64,3 +60,68 @@ def test_update_model_status():
     conn.close()
     
     assert status == 'failed'
+
+    update_model_status("test_model_v2", "retired")
+    
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    cursor.execute("SELECT status FROM models WHERE id='test_model_v2'")
+    status = cursor.fetchone()[0]
+    conn.close()
+    
+    assert status == 'retired'
+
+def test_promotion_logs_table_and_save_get():
+    log_rec = PromotionLogRecord(
+        id="log_1",
+        model_id="catboost_v2",
+        date="2026-07-25",
+        status="PROMOTED",
+        reason="Win rate improved by 5%",
+        win_rate_old=0.52,
+        win_rate_new=0.57,
+        improvement_pct=0.096,
+        warning=False,
+        timestamp=1700000000
+    )
+    save_promotion_log(log_rec)
+
+    logs_all = get_promotion_logs()
+    assert len(logs_all) >= 1
+    target = [l for l in logs_all if l.id == "log_1"][0]
+    assert target.model_id == "catboost_v2"
+    assert target.status == "PROMOTED"
+    assert target.win_rate_new == 0.57
+
+    logs_model = get_promotion_logs(model_id="catboost_v2")
+    assert len(logs_model) >= 1
+    assert logs_model[0].id == "log_1"
+
+def test_enforce_model_retention():
+    # Create 4 models for algorithm 'lightgbm'
+    for i, wr in enumerate([0.50, 0.55, 0.58, 0.60], start=1):
+        m = ModelMetadata(
+            id=f"lightgbm_v{i}",
+            status="active",
+            last_trained=1700000000 + i,
+            best_params_json="{}",
+            metrics_json=json.dumps({"win_rate": wr}),
+            artifact_path=f"models/lightgbm_v{i}.cbm"
+        )
+        save_model_metadata(m)
+
+    # Enforce keeping top 3 algorithms by win_rate
+    enforce_model_retention("lightgbm", max_retained=3)
+
+    db_path = os.path.join(os.path.dirname(__file__), '../../../data/registry.db')
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, status FROM models WHERE id LIKE 'lightgbm_v%'")
+    rows = dict(cursor.fetchall())
+    conn.close()
+
+    # lightgbm_v1 had win_rate 0.50 (lowest), so it should be retired
+    assert rows["lightgbm_v1"] == "retired"
+    assert rows["lightgbm_v2"] == "active"
+    assert rows["lightgbm_v3"] == "active"
+    assert rows["lightgbm_v4"] == "active"
