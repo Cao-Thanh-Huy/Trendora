@@ -11,10 +11,7 @@ const Dashboard = () => {
   const [chartData, setChartData] = useState([]);
   
   // Use our new hook for live WebSocket signal
-  const { signal: wsSignal, isConnected } = useLiveSignal('/ws/live');
-  
-  // Temporary mock signal for visual verification
-  const signal = wsSignal || { direction: 'UP', confidence: 0.85, timestamp: new Date().toISOString() };
+  const { signal, isConnected } = useLiveSignal('/ws/live');
 
   useEffect(() => {
     // Pipeline status (simple ping for now)
