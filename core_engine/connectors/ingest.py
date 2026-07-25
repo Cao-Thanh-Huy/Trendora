@@ -4,7 +4,7 @@ import logging
 from typing import List, Dict, Any
 from filelock import FileLock
 
-from core_engine.connectors.okx_client import fetch_okx_candles
+from core_engine.connectors.okx_fetcher import fetch_klines
 from core_engine.storage.sqlite_conn import get_sqlite_conn
 from core_engine.storage.duckdb_conn import get_duckdb_conn
 
@@ -86,7 +86,7 @@ def ingest_new_candles():
             # If we want to backfill from last_ts to current_ts, we should fetch from current_ts backwards until last_ts.
             
             # Let's fetch from current_ts backwards.
-            candles = fetch_okx_candles(after_ts=current_ts)
+            candles = fetch_klines(after_ts=current_ts)
             
             if not candles:
                 break

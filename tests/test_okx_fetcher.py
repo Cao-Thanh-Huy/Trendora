@@ -1,8 +1,8 @@
 import pytest
 import requests_mock
-from core_engine.connectors.okx_client import fetch_okx_candles, OKX_API_URL
+from core_engine.connectors.okx_fetcher import fetch_klines, OKX_API_URL
 
-def test_fetch_okx_candles_success():
+def test_fetch_klines_success():
     mock_data = {
         "code": "0",
         "msg": "",
@@ -14,7 +14,7 @@ def test_fetch_okx_candles_success():
     with requests_mock.Mocker() as m:
         m.get(OKX_API_URL, json=mock_data)
         
-        candles = fetch_okx_candles(after_ts=1672531200000)
+        candles = fetch_klines(after_ts=1672531200000)
         
         assert len(candles) == 1
         assert candles[0]["ts"] == 1672531200000
@@ -24,9 +24,9 @@ def test_fetch_okx_candles_success():
         assert candles[0]["close"] == 16505.2
         assert candles[0]["volume"] == 10.5
 
-def test_fetch_okx_candles_retry_failure():
+def test_fetch_klines_retry_failure():
     with requests_mock.Mocker() as m:
         m.get(OKX_API_URL, status_code=500)
         
         with pytest.raises(Exception, match="Failed to fetch OKX candles after max retries"):
-            fetch_okx_candles(after_ts=1672531200000)
+            fetch_klines(after_ts=1672531200000)

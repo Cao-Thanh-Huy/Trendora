@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 OKX_API_URL = "https://www.okx.com/api/v5/market/history-candles"
 MAX_RETRIES = 3
 
-def fetch_okx_candles(after_ts: int, before_ts: int = None, inst_id: str = "BTC-USDT", bar: str = "1m", limit: int = 100):
+def fetch_klines(after_ts: int, before_ts: int = None, inst_id: str = "BTC-USDT", bar: str = "1m", limit: int = 100):
     """
     Fetch candles from OKX API with retry backoff.
     after_ts and before_ts are in milliseconds.
@@ -57,6 +57,6 @@ def fetch_okx_candles(after_ts: int, before_ts: int = None, inst_id: str = "BTC-
             logger.error(f"Request failed: {e}")
         
         retries += 1
-        time.sleep(2 ** retries)  # Exponential backoff: 2s, 4s, 8s
+        time.sleep(2 ** (retries - 1))  # Exponential backoff: 1s, 2s, 4s
         
     raise Exception("Failed to fetch OKX candles after max retries")
