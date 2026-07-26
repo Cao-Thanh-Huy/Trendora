@@ -468,17 +468,35 @@ async def get_metrics_comparison():
 async def get_study_progress():
     db_path = os.path.join(os.path.dirname(__file__), '../data/optuna_studies.db')
     if not os.path.exists(db_path):
-        return {"n_trials": 0, "best_value": None}
+        return {"n_trials": 0, "best_value": None, "trials": []}
     
     import optuna
     try:
         study = optuna.load_study(study_name="feature_selection", storage=f"sqlite:///{db_path}")
+        trials_data = []
+        for trial in study.trials:
+            trials_data.append({
+                "number": trial.number,
+                "params": trial.params,
+                "state": trial.state.name,
+                "value": trial.value,
+                "datetime_start": trial.datetime_start.isoformat() if trial.datetime_start else None,
+                "datetime_complete": trial.datetime_complete.isoformat() if trial.datetime_complete else None
+            })
+        trials_data.sort(key=lambda x: x["number"], reverse=True)
+        
+        try:
+            best_value = study.best_value
+        except ValueError:
+            best_value = None
+            
         return {
             "n_trials": len(study.trials),
-            "best_value": study.best_value if study.best_trial else None
+            "best_value": best_value,
+            "trials": trials_data
         }
     except Exception:
-        return {"n_trials": 0, "best_value": None}
+        return {"n_trials": 0, "best_value": None, "trials": []}
 
 @app.get("/api/feature_selector/versions")
 async def get_feature_versions():

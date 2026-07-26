@@ -3,6 +3,7 @@ import Card from '../components/Card';
 import StudyProgressCard from '../components/FeatureSelector/StudyProgressCard';
 import FeatureSetTable from '../components/FeatureSelector/FeatureSetTable';
 import VersionHistoryTable from '../components/FeatureSelector/VersionHistoryTable';
+import LiveTrialsTable from '../components/FeatureSelector/LiveTrialsTable';
 import { Play, Sparkles, AlertTriangle } from 'lucide-react';
 import ConfirmModal from '../components/ConfirmModal';
 import { formatMetricKey, formatMetricValue, sortMetrics } from '../utils/formatters';
@@ -114,6 +115,8 @@ const FeatureSelector = () => {
       </div>
 
       <StudyProgressCard progress={progress} />
+      
+      <LiveTrialsTable trials={progress?.trials || []} />
 
       <Card title="Active Feature Set">
         {activeVersion ? (

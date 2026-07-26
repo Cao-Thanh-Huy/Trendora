@@ -31,37 +31,60 @@ def evaluate_features_proxy(features_list):
     X = df_joined.select(feature_names).to_pandas()
     y = df_joined.select(pl.col("direction").replace({"up": 1, "down": 0})).to_pandas()["direction"]
     
-    split_idx = int(len(X) * 0.8)
-    X_train, X_test = X.iloc[:split_idx], X.iloc[split_idx:]
-    y_train, y_test = y.iloc[:split_idx], y.iloc[split_idx:]
+    n_splits = 3
+    fold_size = len(X) // (n_splits + 1)
     
-    if len(X_train) == 0 or len(X_test) == 0:
+    if fold_size < 10:
         return 0.0
         
-    model = lgb.LGBMClassifier(n_estimators=50, random_state=42)
-    model.fit(X_train, y_train)
-    preds = model.predict(X_test)
+    scores = []
     
-    acc = accuracy_score(y_test, preds)
-    return acc
+    for i in range(n_splits):
+        train_start = 0
+        train_end = fold_size * (i + 1)
+        test_start = train_end
+        test_end = fold_size * (i + 2)
+        
+        X_train = X.iloc[train_start:train_end]
+        y_train = y.iloc[train_start:train_end]
+        X_test = X.iloc[test_start:test_end]
+        y_test = y.iloc[test_start:test_end]
+        
+        if len(X_train) == 0 or len(X_test) == 0:
+            continue
+            
+        model = lgb.LGBMClassifier(n_estimators=50, random_state=42)
+        model.fit(X_train, y_train)
+        preds = model.predict(X_test)
+        
+        acc = accuracy_score(y_test, preds)
+        scores.append(acc)
+        
+    return sum(scores) / len(scores) if scores else 0.0
 
 def objective(trial):
-    use_rsi = trial.suggest_categorical("use_rsi", [True, False])
-    rsi_window = trial.suggest_int("rsi_window", 7, 21) if use_rsi else None
+    try:
+        use_rsi = trial.suggest_categorical("use_rsi", [True, False])
+        rsi_window = trial.suggest_int("rsi_window", 7, 21) if use_rsi else None
+            
+        use_ema = trial.suggest_categorical("use_ema", [True, False])
+        ema_window = trial.suggest_int("ema_window", 10, 100) if use_ema else None
         
-    use_ema = trial.suggest_categorical("use_ema", [True, False])
-    ema_window = trial.suggest_int("ema_window", 10, 100) if use_ema else None
-    
-    feature_list = []
-    if use_rsi:
-        feature_list.append({"name": f"rsi_{rsi_window}", "fn": "rsi", "params": {"window": rsi_window}})
-    if use_ema:
-        feature_list.append({"name": f"ema_{ema_window}", "fn": "ema", "params": {"fast": 10, "slow": ema_window}})
-        
-    if not feature_list:
-        return 0.0
-        
-    return evaluate_features_proxy(feature_list)
+        feature_list = []
+        if use_rsi:
+            feature_list.append({"name": f"rsi_{rsi_window}", "fn": "rsi", "params": {"window": rsi_window}})
+        if use_ema:
+            feature_list.append({"name": f"ema_{ema_window}", "fn": "ema", "params": {"fast": 10, "slow": ema_window}})
+            
+        if not feature_list:
+            return 0.0
+            
+        return evaluate_features_proxy(feature_list)
+    except Exception as e:
+        import sys, traceback
+        print(f"Trial failed: {e}", file=sys.stderr)
+        traceback.print_exc(file=sys.stderr)
+        raise optuna.exceptions.TrialPruned(f"Failed: {str(e)}")
 
 def run_feature_selection_study(n_trials=3):
     study = optuna.create_study(
