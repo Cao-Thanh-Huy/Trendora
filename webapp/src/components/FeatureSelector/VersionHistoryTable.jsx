@@ -1,5 +1,6 @@
 import React from 'react';
-import { Clock, CheckCircle2, RotateCcw } from 'lucide-react';
+import { Clock, CheckCircle2, RotateCcw, AlertTriangle } from 'lucide-react';
+import { formatMetricKey, formatMetricValue, sortMetrics } from '../../utils/formatters';
 
 const VersionHistoryTable = ({ versions, onRollback }) => {
   if (!versions || versions.length === 0) {
@@ -19,6 +20,7 @@ const VersionHistoryTable = ({ versions, onRollback }) => {
             <th className="px-4 py-3 font-medium">Version ID</th>
             <th className="px-4 py-3 font-medium">Timestamp</th>
             <th className="px-4 py-3 font-medium">Features Count</th>
+            <th className="px-4 py-3 font-medium">Eval Score</th>
             <th className="px-4 py-3 font-medium text-right">Actions</th>
           </tr>
         </thead>
@@ -44,6 +46,22 @@ const VersionHistoryTable = ({ versions, onRollback }) => {
                 </td>
                 <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
                   <span className="font-medium text-slate-900 dark:text-slate-200">{ver.features ? ver.features.length : 0}</span> features
+                </td>
+                <td className="px-4 py-3 text-sm">
+                  {!ver.eval_score || Object.keys(ver.eval_score).length === 0 ? (
+                    <div className="flex items-center text-yellow-600 dark:text-yellow-500" title="Missing data">
+                      <AlertTriangle className="w-4 h-4 mr-1" />
+                      <span>N/A</span>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-slate-600 dark:text-slate-400">
+                      {sortMetrics(ver.eval_score).map(([key, val]) => (
+                        <span key={key}>
+                          <span className="font-medium text-slate-700 dark:text-slate-300">{formatMetricKey(key)}:</span> {formatMetricValue(val)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </td>
                 <td className="px-4 py-3 text-right">
                   {!ver.is_active && (
