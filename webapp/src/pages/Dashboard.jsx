@@ -4,6 +4,7 @@ import FinalSignalCard from '../components/dashboard/FinalSignalCard';
 import QuickStats from '../components/dashboard/QuickStats';
 import PipelineStatusWidget from '../components/dashboard/PipelineStatusWidget';
 import PriceChart from '../components/dashboard/PriceChart';
+import CurrentPositionWidget from '../components/dashboard/CurrentPositionWidget';
 import { useLiveSignal } from '../hooks/useLiveSignal';
 
 const Dashboard = () => {
@@ -44,10 +45,13 @@ const Dashboard = () => {
         </div>
       )}
 
-      {/* Top Row: Signal and Stats */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {/* Top Row: Signal, Position, and Stats */}
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         <div className="lg:col-span-1">
           <FinalSignalCard signal={signal} />
+        </div>
+        <div className="lg:col-span-1">
+          <CurrentPositionWidget />
         </div>
         <div className="lg:col-span-2">
           <QuickStats />
