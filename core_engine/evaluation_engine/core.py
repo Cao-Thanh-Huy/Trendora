@@ -4,7 +4,7 @@ from .metrics import calculate_metrics
 from .walk_forward import generate_expanding_windows
 from .cost_model import apply_trading_costs
 
-def evaluate(predictions: pl.Series, actuals: pl.Series, prices: pl.Series, n_splits: int = 5, taker_fee_pct: float = 0.0005, spread_pct: float = 0.0001) -> dict:
+def evaluate(predictions: pl.Series, actuals: pl.Series, prices: pl.Series, n_splits: int = 5, taker_fee_pct: float = 0.0005, spread_pct: float = 0.0001, slippage_pct: float = 0.0005) -> dict:
     data_len = len(predictions)
     
     price_arr = prices.to_numpy()
@@ -17,7 +17,7 @@ def evaluate(predictions: pl.Series, actuals: pl.Series, prices: pl.Series, n_sp
     pos_arr = np.array([dir_map.get(x, 0) for x in predictions.to_list()])
     positions_num = pl.Series("positions", pos_arr)
     
-    net_returns = apply_trading_costs(returns, positions_num, taker_fee_pct, spread_pct)
+    net_returns = apply_trading_costs(returns, positions_num, taker_fee_pct, spread_pct, slippage_pct)
     overall_metrics = calculate_metrics(predictions, actuals, net_returns)
     overall_metrics["combined_score"] = overall_metrics.get("accuracy", 0) * 0.7 + overall_metrics.get("f1_macro", 0) * 0.3
     

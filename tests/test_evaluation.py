@@ -36,12 +36,17 @@ def test_apply_trading_costs():
     returns = pl.Series("returns", [0.01, 0.02, -0.01])
     positions = pl.Series("positions", [1, -1, -1]) 
     
-    net_returns = apply_trading_costs(returns, positions, taker_fee_pct=0.0005, spread_pct=0.0001)
+    net_returns = apply_trading_costs(returns, positions, taker_fee_pct=0.0005, spread_pct=0.0001, slippage_pct=0.0)
+    net_returns_with_slippage = apply_trading_costs(returns, positions, taker_fee_pct=0.0005, spread_pct=0.0001, slippage_pct=0.0005)
     
     assert len(net_returns) == 3
     assert net_returns[0] < returns[0]
     assert net_returns[1] < returns[1]
     assert net_returns[2] == returns[2]
+    
+    assert net_returns_with_slippage[0] < net_returns[0]
+    assert net_returns_with_slippage[1] < net_returns[1]
+    assert net_returns_with_slippage[2] == net_returns[2]
 
 def test_evaluate():
     predictions = pl.Series("pred", [1, 0, 1, 1, 0] * 20)

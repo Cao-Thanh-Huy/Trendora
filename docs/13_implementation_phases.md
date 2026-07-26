@@ -76,11 +76,41 @@ Nguyên tắc: mỗi phase là 1 lát cắt dọc hoàn chỉnh (data → comput
 - Review lại watchpoint: no-lookahead test, class imbalance (confusion matrix trong Evaluation Engine).
 **Phụ thuộc**: Phase 7.
 
+## Phase 9 — Paper Trading Core & Backtest Realism (Mô phỏng & Đặt lệnh ảo)
+- Tích hợp logic Slippage & Latency vào Engine Backtest hiện hành để mô phỏng thực tế.
+- Xây dựng module `trading_engine/` kết nối tới OKX Paper Trading API.
+- Áp dụng logic quản lý vốn tĩnh: Cố định 1% Balance cho mỗi lệnh.
+- **FE**: Trang Jobs & Logs được bổ sung tab "Order Logs" để theo dõi lịch sử đặt lệnh nháp.
+**Phụ thuộc**: Phase 8.
+
+---
+
+## Phase 10 — H1 Execution Logic (Chiến thuật Đóng/Mở lệnh H1)
+- Cài đặt kịch bản: Ngay khi chốt nến H1 hiện tại và có kết quả predict (Final Signal) cho H1 tiếp theo -> Kích hoạt lệnh bằng Market Order.
+- Cài đặt Time-based Exit: Lệnh bắt buộc phải được đóng ngay thời điểm kết thúc cây nến H1 đó.
+- **FE**: Dashboard hiện thêm trạng thái vị thế (Current Position) và đồng hồ đếm ngược chốt lệnh.
+**Phụ thuộc**: Phase 9.
+
+---
+
+## Phase 11 — Scenario Builder UI (Giao diện Cấu hình Kịch bản)
+- **FE**: Tạo trang mới `ScenarioBuilder` cho phép tuỳ chỉnh: Mức rủi ro (% vốn), độ trễ (ms), độ trượt giá ước tính.
+- **BE**: Lưu trữ các Trading Scenarios vào `registry.db`. `trading_engine` và `run_backtest` đọc cấu hình từ giao diện thay vì fix cứng.
+**Phụ thuộc**: Phase 10.
+
+---
+
+## Phase 12 — Live Execution (Thực Chiến Tiền Thật)
+- **BE**: Thêm cờ chuyển đổi giữa endpoint Testnet và Mainnet của OKX.
+- **FE**: Có cảnh báo (Vàng/Đỏ) khi chuyển mode sang Live Trading, yêu cầu gõ xác nhận trước khi bật.
+**Phụ thuộc**: Phase 11.
+
 ---
 
 ## Tóm tắt phụ thuộc (không thể đảo thứ tự)
 ```
 Phase 0 → 1 → 2 → 3 (evaluation engine + 1 model, milestone) → 4 (HPO feature)
         → 5 (10 model) → 6 (aggregator) → 7 (backtest/promote) → 8 (polish)
+        → 9 (paper trade/slippage) → 10 (H1 execution) → 11 (scenario UI) → 12 (live execution)
 ```
 Mỗi phase đều có FE tương ứng đi kèm — không có phase nào "chỉ BE" quá 1 tuần làm việc mà không thấy gì trên UI.

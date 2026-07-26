@@ -83,11 +83,15 @@ def test_compute_backtest_basic(mock_duckdb):
     assert stored_df.iloc[0]["model_id"] == "model_1"
 
 def test_compute_backtest_fees_applied(mock_duckdb):
-    _, equity_df_no_fee = compute_backtest("model_1", fee=0.0, duck_conn=mock_duckdb)
-    _, equity_df_with_fee = compute_backtest("model_1", fee=0.0015, duck_conn=mock_duckdb)
+    _, equity_df_no_fee = compute_backtest("model_1", fee=0.0, slippage_pct=0.0, duck_conn=mock_duckdb)
+    _, equity_df_with_fee = compute_backtest("model_1", fee=0.0015, slippage_pct=0.0, duck_conn=mock_duckdb)
+    _, equity_df_with_slippage = compute_backtest("model_1", fee=0.0015, slippage_pct=0.0005, duck_conn=mock_duckdb)
     
     # With fee should result in lower equity at final candle due to trading fees
     assert equity_df_with_fee.iloc[-1]["equity"] < equity_df_no_fee.iloc[-1]["equity"]
+    
+    # With slippage should result in even lower equity
+    assert equity_df_with_slippage.iloc[-1]["equity"] < equity_df_with_fee.iloc[-1]["equity"]
 
 def test_compute_backtest_empty_data():
     conn = duckdb.connect(':memory:')

@@ -40,6 +40,7 @@ def compute_backtest(
     end_time: Optional[Union[int, float, str, datetime]] = None,
     initial_capital: float = 10000.0,
     fee: float = 0.0015,
+    slippage_pct: float = 0.0005,
     duck_conn=None,
     registry_db_path: Optional[str] = None
 ) -> Tuple[float, pd.DataFrame]:
@@ -162,9 +163,9 @@ def compute_backtest(
             strat_ret = prev_pos * price_ret
             current_equity *= (1.0 + strat_ret)
 
-        # Apply trading fee on position change
+        # Apply trading fee and slippage on position change
         pos_change = abs(pos_i - prev_pos)
-        fee_cost = current_equity * (pos_change * fee)
+        fee_cost = current_equity * (pos_change * (fee + slippage_pct))
         current_equity -= fee_cost
 
         peak_equity = max(peak_equity, current_equity)
