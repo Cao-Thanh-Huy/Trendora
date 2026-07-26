@@ -18,7 +18,8 @@ def test_place_market_order_saves_to_db():
     assert result["fill_price"] > 0
     
     # Verify in DB
-    conn = sqlite3.connect(REGISTRY_DB_PATH)
+    from core_engine.storage.sqlite_conn import get_sqlite_conn
+    conn = get_sqlite_conn(REGISTRY_DB_PATH)
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM paper_trades WHERE id = ?", (result["order_id"],))
     row = cursor.fetchone()
