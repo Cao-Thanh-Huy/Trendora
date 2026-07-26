@@ -267,8 +267,9 @@ async def get_models():
 @app.get("/api/models/{model_id}/stats")
 async def get_model_stats(model_id: str):
     from core_engine.models.registry import REGISTRY_DB_PATH
+    from contextlib import closing
     try:
-        with get_sqlite_conn(REGISTRY_DB_PATH) as conn:
+        with closing(get_sqlite_conn(REGISTRY_DB_PATH, read_only=True)) as conn:
             cursor = conn.cursor()
             cursor.execute("""
                 SELECT model_id, timestamp, rolling_accuracy_7d, total_trades, net_profit_after_fee 
@@ -314,8 +315,9 @@ async def get_predictions_history():
 @app.get("/api/predictions/stats/summary")
 async def get_predictions_stats_summary():
     from core_engine.models.registry import REGISTRY_DB_PATH
+    from contextlib import closing
     try:
-        with get_sqlite_conn(REGISTRY_DB_PATH) as conn:
+        with closing(get_sqlite_conn(REGISTRY_DB_PATH, read_only=True)) as conn:
             cursor = conn.cursor()
             cursor.execute("""
                 SELECT ps.rolling_accuracy_7d, ps.total_trades, ps.net_profit_after_fee 
