@@ -139,20 +139,19 @@ def get_health():
     db_status = "ok"
     try:
         conn = get_duckdb_conn(read_only=True)
-        try:
-            conn.execute("SELECT 1")
-        finally:
-            conn.close()
-    except Exception:
+        conn.execute("SELECT 1")
+    except Exception as e:
+        print(f"DB Health error: {e}", file=sys.stderr)
         db_status = "error"
         
     okx_status = "ok"
     try:
         # Simple ping to okx
-        resp = requests.get("https://www.okx.com/api/v5/public/time", timeout=3)
+        resp = requests.get("https://www.okx.com/api/v5/public/time", timeout=3, verify=False)
         if resp.status_code != 200:
             okx_status = "error"
-    except Exception:
+    except Exception as e:
+        print(f"OKX Health error: {e}", file=sys.stderr)
         okx_status = "error"
         
     return {"database": db_status, "okx_api": okx_status}
