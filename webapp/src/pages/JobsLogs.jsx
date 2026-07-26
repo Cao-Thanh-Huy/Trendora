@@ -4,7 +4,9 @@ import Card from '../components/Card';
 
 const JobsLogs = () => {
   const [logs, setLogs] = useState([]);
+  const [paperTrades, setPaperTrades] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingTrades, setLoadingTrades] = useState(true);
   const [triggering, setTriggering] = useState(false);
   const [message, setMessage] = useState('');
   const [health, setHealth] = useState({ database: 'loading', okx_api: 'loading' });
@@ -31,9 +33,23 @@ const JobsLogs = () => {
     }
   };
 
+  const fetchPaperTrades = async () => {
+    try {
+      setLoadingTrades(true);
+      const response = await axios.get('/api/paper_trades');
+      const responseData = response.data.data || response.data;
+      setPaperTrades(Array.isArray(responseData) ? responseData : []);
+    } catch (error) {
+      console.error('Error fetching paper trades:', error);
+    } finally {
+      setLoadingTrades(false);
+    }
+  };
+
   useEffect(() => {
     fetchLogs();
     fetchHealth();
+    fetchPaperTrades();
   }, []);
 
   const triggerJob = async () => {
@@ -156,6 +172,59 @@ const JobsLogs = () => {
           </table>
         </div>
       )}
+      </Card>
+
+      {/* Paper Trading Logs Panel */}
+      <Card title="Paper Trading Logs">
+        <div className="mb-4">
+          <button
+            onClick={fetchPaperTrades}
+            disabled={loadingTrades}
+            className="bg-slate-600 hover:bg-slate-700 text-white font-bold py-2 px-4 rounded disabled:opacity-50"
+          >
+            {loadingTrades ? 'Processing...' : 'Refresh Logs'}
+          </button>
+        </div>
+
+        {loadingTrades ? (
+          <p className="text-slate-600">Đang tải...</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200">
+              <thead className="bg-slate-50">
+                <tr>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Order ID</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Timestamp</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Symbol</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Side</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Size</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Fill Price</th>
+                </tr>
+              </thead>
+              <tbody className="bg-white divide-y divide-slate-200">
+                {Array.isArray(paperTrades) && paperTrades.map((trade, index) => (
+                  <tr key={trade.order_id || index}>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900">{trade.order_id}</td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900">{trade.timestamp ? new Date(trade.timestamp * 1000).toLocaleString() : ''}</td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900">{trade.symbol}</td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm">
+                      <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${trade.side?.toLowerCase() === 'buy' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
+                        {trade.side?.toUpperCase()}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900">{trade.size}</td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900">{trade.fill_price}</td>
+                  </tr>
+                ))}
+                {(!Array.isArray(paperTrades) || paperTrades.length === 0) && (
+                  <tr>
+                    <td colSpan="6" className="px-6 py-4 whitespace-nowrap text-sm text-slate-500 text-center">No trades found.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </div>
   );

@@ -530,3 +530,18 @@ async def get_aggregator_final_signals():
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.get("/api/paper_trades")
+async def get_paper_trades():
+    sqlite_path = os.path.join(os.path.dirname(__file__), '../data/registry.db')
+    try:
+        from contextlib import closing
+        with closing(get_sqlite_conn(sqlite_path)) as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT id, symbol, side, size, fill_price, timestamp FROM paper_trades ORDER BY timestamp DESC LIMIT 50")
+            rows = cursor.fetchall()
+            trades = [{"order_id": r[0], "symbol": r[1], "side": r[2], "size": r[3], "fill_price": r[4], "timestamp": r[5]} for r in rows]
+            return {"data": trades}
+    except Exception as e:
+        if "no such table" in str(e).lower():
+            return {"data": []}
+        raise HTTPException(status_code=500, detail=str(e))
