@@ -1,8 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Clock, CheckCircle2, RotateCcw, AlertTriangle } from 'lucide-react';
+import ConfirmModal from '../ConfirmModal';
 import { formatMetricKey, formatMetricValue, sortMetrics } from '../../utils/formatters';
 
 const VersionHistoryTable = ({ versions, onRollback }) => {
+  const [rollbackVersion, setRollbackVersion] = useState(null);
+
   if (!versions || versions.length === 0) {
     return (
       <div className="py-8 text-center text-slate-500 italic">
@@ -66,11 +69,7 @@ const VersionHistoryTable = ({ versions, onRollback }) => {
                 <td className="px-4 py-3 text-right">
                   {!ver.is_active && (
                     <button
-                      onClick={() => {
-                        if(window.confirm(`Are you sure you want to rollback to v${ver.version}? This will affect future feature computations.`)) {
-                          onRollback(ver.version);
-                        }
-                      }}
+                      onClick={() => setRollbackVersion(ver.version)}
                       className="inline-flex items-center space-x-1.5 text-xs font-medium text-slate-600 hover:text-blue-700 dark:text-slate-400 dark:hover:text-blue-300 bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 dark:bg-slate-800 dark:hover:bg-blue-900/30 dark:border-slate-700 px-3 py-1.5 rounded-lg transition-all shadow-sm"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
@@ -83,6 +82,19 @@ const VersionHistoryTable = ({ versions, onRollback }) => {
           })}
         </tbody>
       </table>
+
+      <ConfirmModal
+        isOpen={rollbackVersion !== null}
+        title="Confirm Rollback"
+        message={`Are you sure you want to rollback to v${rollbackVersion}? This will affect future feature computations.`}
+        onConfirm={() => {
+          onRollback(rollbackVersion);
+          setRollbackVersion(null);
+        }}
+        onCancel={() => setRollbackVersion(null)}
+        confirmText="Rollback"
+        variant="danger"
+      />
     </div>
   );
 };

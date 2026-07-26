@@ -4,6 +4,7 @@ import StudyProgressCard from '../components/FeatureSelector/StudyProgressCard';
 import FeatureSetTable from '../components/FeatureSelector/FeatureSetTable';
 import VersionHistoryTable from '../components/FeatureSelector/VersionHistoryTable';
 import { Play, Sparkles, AlertTriangle } from 'lucide-react';
+import ConfirmModal from '../components/ConfirmModal';
 import { formatMetricKey, formatMetricValue, sortMetrics } from '../utils/formatters';
 
 const API_BASE = 'http://localhost:8000/api';
@@ -13,6 +14,7 @@ const FeatureSelector = () => {
   const [versions, setVersions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
+  const [isRunModalOpen, setIsRunModalOpen] = useState(false);
 
   const fetchData = async () => {
     try {
@@ -39,7 +41,7 @@ const FeatureSelector = () => {
   }, []);
 
   const handleRunSelector = async () => {
-    if (!window.confirm("Trigger new Optuna study? This might take a while.")) return;
+    setIsRunModalOpen(false);
     setRunning(true);
     try {
       const res = await fetch(`${API_BASE}/feature_selector/run`, { method: 'POST' });
@@ -94,7 +96,7 @@ const FeatureSelector = () => {
           </p>
         </div>
         <button
-          onClick={handleRunSelector}
+          onClick={() => setIsRunModalOpen(true)}
           disabled={running}
           className={`flex items-center space-x-2 px-5 py-2.5 rounded-lg font-medium transition-all shadow-sm ${
             running 
@@ -163,6 +165,16 @@ const FeatureSelector = () => {
       <Card title="Version History">
         <VersionHistoryTable versions={versions} onRollback={handleRollback} />
       </Card>
+
+      <ConfirmModal
+        isOpen={isRunModalOpen}
+        title="Start Optuna Study"
+        message="Trigger new Optuna study? This might take a while to finish depending on your resources."
+        onConfirm={handleRunSelector}
+        onCancel={() => setIsRunModalOpen(false)}
+        confirmText="Start Study"
+        variant="primary"
+      />
     </div>
   );
 };
