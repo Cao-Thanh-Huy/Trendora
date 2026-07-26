@@ -133,6 +133,27 @@ async def websocket_endpoint(websocket: WebSocket):
 async def ping():
     return {"status": "connected"}
 
+@app.get("/api/health")
+async def get_health():
+    db_status = "ok"
+    try:
+        conn = get_duckdb_conn()
+        conn.execute("SELECT 1")
+    except Exception:
+        db_status = "error"
+        
+    okx_status = "ok"
+    try:
+        import requests
+        # Simple ping to okx
+        resp = requests.get("https://www.okx.com/api/v5/public/time", timeout=3)
+        if resp.status_code != 200:
+            okx_status = "error"
+    except Exception:
+        okx_status = "error"
+        
+    return {"database": db_status, "okx_api": okx_status}
+
 @app.post("/api/jobs/trigger/okx-ingest")
 async def trigger_okx_ingest(background_tasks: BackgroundTasks):
     background_tasks.add_task(run_pipeline_job)

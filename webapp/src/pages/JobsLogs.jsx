@@ -7,6 +7,17 @@ const JobsLogs = () => {
   const [loading, setLoading] = useState(true);
   const [triggering, setTriggering] = useState(false);
   const [message, setMessage] = useState('');
+  const [health, setHealth] = useState({ database: 'loading', okx_api: 'loading' });
+
+  const fetchHealth = async () => {
+    try {
+      const response = await axios.get('/api/health');
+      setHealth(response.data);
+    } catch (error) {
+      console.error('Error fetching health:', error);
+      setHealth({ database: 'error', okx_api: 'error' });
+    }
+  };
 
   const fetchLogs = async () => {
     try {
@@ -22,6 +33,7 @@ const JobsLogs = () => {
 
   useEffect(() => {
     fetchLogs();
+    fetchHealth();
   }, []);
 
   const triggerJob = async () => {
@@ -59,17 +71,51 @@ const JobsLogs = () => {
   };
 
   return (
-    <Card title="Jobs & Logs">
-      <div className="mb-4">
-        <button
-          onClick={triggerJob}
-          disabled={triggering}
-          className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded disabled:opacity-50"
-        >
-          {triggering ? 'Đang xử lý...' : 'Trigger OKX Ingest Job'}
-        </button>
-        {message && <span className="ml-4 text-sm text-slate-700">{message}</span>}
-      </div>
+    <div className="space-y-6">
+      {/* System Health Panel */}
+      <Card title="System Health">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="bg-white p-4 rounded shadow border border-slate-200 flex items-center justify-between">
+            <span className="font-semibold text-slate-700">Database Status</span>
+            {health.database === 'loading' ? (
+              <span className="text-slate-500">Checking...</span>
+            ) : health.database === 'ok' ? (
+              <span className="px-3 py-1 rounded-full bg-green-100 text-green-800 text-sm font-bold">Healthy</span>
+            ) : (
+              <span className="px-3 py-1 rounded-full bg-red-100 text-red-800 text-sm font-bold">Error</span>
+            )}
+          </div>
+          <div className="bg-white p-4 rounded shadow border border-slate-200 flex items-center justify-between">
+            <span className="font-semibold text-slate-700">OKX API Status</span>
+            {health.okx_api === 'loading' ? (
+              <span className="text-slate-500">Checking...</span>
+            ) : health.okx_api === 'ok' ? (
+              <span className="px-3 py-1 rounded-full bg-green-100 text-green-800 text-sm font-bold">Healthy</span>
+            ) : (
+              <span className="px-3 py-1 rounded-full bg-red-100 text-red-800 text-sm font-bold">Error</span>
+            )}
+          </div>
+        </div>
+      </Card>
+
+      <Card title="Jobs & Logs">
+        <div className="mb-4">
+          <button
+            onClick={triggerJob}
+            disabled={triggering}
+            className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded disabled:opacity-50"
+          >
+            {triggering ? 'Processing...' : 'Trigger OKX Ingest Job'}
+          </button>
+          <button
+            onClick={fetchLogs}
+            disabled={loading}
+            className="ml-4 bg-slate-600 hover:bg-slate-700 text-white font-bold py-2 px-4 rounded disabled:opacity-50"
+          >
+            {loading ? 'Processing...' : 'Refresh Logs'}
+          </button>
+          {message && <span className="ml-4 text-sm text-slate-700">{message}</span>}
+        </div>
 
       {loading ? (
         <p className="text-slate-600">Đang tải...</p>
@@ -110,7 +156,8 @@ const JobsLogs = () => {
           </table>
         </div>
       )}
-    </Card>
+      </Card>
+    </div>
   );
 };
 
