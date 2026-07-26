@@ -73,8 +73,15 @@ const LiveTrialsTable = ({ trials }) => {
                 <td className="px-4 py-3 whitespace-nowrap text-sm text-slate-600 dark:text-slate-400">
                   {trial.value !== null ? trial.value.toFixed(4) : '-'}
                 </td>
-                <td className="px-4 py-3 text-sm text-slate-600 dark:text-slate-400 max-w-xs truncate" title={JSON.stringify(trial.params)}>
-                  {JSON.stringify(trial.params)}
+                <td className="px-4 py-3 text-sm text-slate-600 dark:text-slate-400 max-w-xs truncate" title={typeof trial.params === 'string' ? trial.params : JSON.stringify(trial.params)}>
+                  {(() => {
+                    try {
+                      const p = typeof trial.params === 'string' ? JSON.parse(trial.params) : trial.params;
+                      return JSON.stringify(p);
+                    } catch (e) {
+                      return trial.params;
+                    }
+                  })()}
                 </td>
                 <td className="px-4 py-3 whitespace-nowrap text-sm text-slate-500">
                   {trial.datetime_start ? new Date(trial.datetime_start).toLocaleTimeString() : '-'}

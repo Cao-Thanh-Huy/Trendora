@@ -1,16 +1,19 @@
 import os
 import json
-import optuna
+import uuid
 from datetime import datetime
 import lightgbm as lgb
 from sklearn.metrics import accuracy_score
 import polars as pl
+from filelock import FileLock
 
 from core_engine.models.registry import FeatureSetDef, FeatureItemDef, save_feature_set
 from core_engine.storage.duckdb_conn import get_duckdb_conn
 from core_engine.indicators.builder import parse_feature_json
+from core_engine.storage.sqlite_conn import get_sqlite_conn
 
-DB_URL = "sqlite:///data/optuna_studies.db"
+PIPELINE_DB_PATH = os.path.join(os.path.dirname(__file__), '../../data/pipeline_state.db')
+PIPELINE_DB_LOCK = PIPELINE_DB_PATH + ".lock"
 
 def evaluate_features_proxy(features_list):
     conn = get_duckdb_conn()
@@ -62,58 +65,52 @@ def evaluate_features_proxy(features_list):
         
     return sum(scores) / len(scores) if scores else 0.0
 
-def objective(trial):
-    try:
-        use_rsi = trial.suggest_categorical("use_rsi", [True, False])
-        rsi_window = trial.suggest_int("rsi_window", 7, 21) if use_rsi else None
+def process_feature_selector_jobs():
+    with FileLock(PIPELINE_DB_LOCK, timeout=30):
+        conn = get_sqlite_conn(PIPELINE_DB_PATH)
+        cursor = conn.cursor()
+        
+        cursor.execute("SELECT id, params FROM feature_selector_jobs WHERE state = 'pending' ORDER BY created_at ASC LIMIT 1")
+        row = cursor.fetchone()
+        
+        if not row:
+            conn.close()
+            return
             
-        use_ema = trial.suggest_categorical("use_ema", [True, False])
-        ema_window = trial.suggest_int("ema_window", 10, 100) if use_ema else None
+        job_id, params_json = row
+        cursor.execute("UPDATE feature_selector_jobs SET state = 'running', updated_at = ? WHERE id = ?", (datetime.utcnow().isoformat(), job_id))
+        conn.commit()
+        conn.close()
+
+    try:
+        params = json.loads(params_json)
+        use_rsi = params.get("use_rsi", False)
+        rsi_window = params.get("rsi_window")
+        use_ema = params.get("use_ema", False)
+        ema_window = params.get("ema_window")
         
         feature_list = []
-        if use_rsi:
+        if use_rsi and rsi_window:
             feature_list.append({"name": f"rsi_{rsi_window}", "fn": "rsi", "params": {"window": rsi_window}})
-        if use_ema:
+        if use_ema and ema_window:
             feature_list.append({"name": f"ema_{ema_window}", "fn": "ema", "params": {"fast": 10, "slow": ema_window}})
             
         if not feature_list:
-            return 0.0
+            score = 0.0
+        else:
+            score = evaluate_features_proxy(feature_list)
             
-        return evaluate_features_proxy(feature_list)
+        with FileLock(PIPELINE_DB_LOCK, timeout=30):
+            conn = get_sqlite_conn(PIPELINE_DB_PATH)
+            conn.execute("UPDATE feature_selector_jobs SET state = 'completed', score = ?, updated_at = ? WHERE id = ?", (score, datetime.utcnow().isoformat(), job_id))
+            conn.commit()
+            conn.close()
+            
     except Exception as e:
-        import sys, traceback
-        print(f"Trial failed: {e}", file=sys.stderr)
-        traceback.print_exc(file=sys.stderr)
-        raise optuna.exceptions.TrialPruned(f"Failed: {str(e)}")
-
-def run_feature_selection_study(n_trials=3):
-    study = optuna.create_study(
-        direction="maximize",
-        storage=DB_URL,
-        study_name="feature_selection",
-        load_if_exists=True
-    )
-    study.optimize(objective, n_trials=n_trials)
-    
-    best_params = study.best_params
-    feature_list = []
-    if best_params.get("use_rsi"):
-        feature_list.append(FeatureItemDef(name=f"rsi_{best_params['rsi_window']}", fn="rsi", params={"window": best_params['rsi_window']}))
-    if best_params.get("use_ema"):
-        feature_list.append(FeatureItemDef(name=f"ema_{best_params['ema_window']}", fn="ema", params={"fast": 10, "slow": best_params['ema_window']}))
-        
-    version = int(datetime.now().timestamp())
-    version_id = f"v{version}"
-    
-    fs_def = FeatureSetDef(
-        id=version_id,
-        version=version,
-        created_at=version,
-        epsilon=0.001,
-        features=feature_list,
-        eval_score={"proxy_accuracy": study.best_value},
-        is_active=True
-    )
-    
-    save_feature_set(fs_def)
-    return version_id
+        import traceback
+        error_msg = traceback.format_exc()
+        with FileLock(PIPELINE_DB_LOCK, timeout=30):
+            conn = get_sqlite_conn(PIPELINE_DB_PATH)
+            conn.execute("UPDATE feature_selector_jobs SET state = 'failed', error_msg = ?, updated_at = ? WHERE id = ?", (str(e), datetime.utcnow().isoformat(), job_id))
+            conn.commit()
+            conn.close()

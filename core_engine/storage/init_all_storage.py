@@ -61,6 +61,17 @@ def init_db():
             message TEXT
         )
     """)
+    pipeline_conn.execute("""
+        CREATE TABLE IF NOT EXISTS feature_selector_jobs (
+            id TEXT PRIMARY KEY,
+            params TEXT,
+            state TEXT,
+            score REAL,
+            error_msg TEXT,
+            created_at TEXT,
+            updated_at TEXT
+        )
+    """)
     pipeline_conn.commit()
     pipeline_conn.close()
 

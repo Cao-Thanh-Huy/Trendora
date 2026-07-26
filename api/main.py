@@ -102,6 +102,8 @@ async def lifespan(app: FastAPI):
         init_db()
         print("Database initialized successfully.")
         
+        from core_engine.feature_selector.optimizer import process_feature_selector_jobs
+        scheduler.add_job(process_feature_selector_jobs, 'interval', seconds=10, id="feature_selector_jobs", replace_existing=True)
         scheduler.add_job(run_pipeline_job, 'cron', minute=0)
         scheduler.add_job(run_close_position_job, 'cron', minute=59, second=55)
         scheduler.add_job(run_weekly_pipeline, 'cron', day_of_week='sun', hour=0, minute=0, id="run_weekly_pipeline", replace_existing=True)
@@ -466,37 +468,47 @@ async def get_metrics_comparison():
 
 @app.get("/api/feature_selector/study_progress")
 async def get_study_progress():
-    db_path = os.path.join(os.path.dirname(__file__), '../data/optuna_studies.db')
-    if not os.path.exists(db_path):
-        return {"n_trials": 0, "best_value": None, "trials": []}
-    
-    import optuna
+    db_path = os.path.join(os.path.dirname(__file__), '../data/pipeline_state.db')
     try:
-        study = optuna.load_study(study_name="feature_selection", storage=f"sqlite:///{db_path}")
-        trials_data = []
-        for trial in study.trials:
-            trials_data.append({
-                "number": trial.number,
-                "params": trial.params,
-                "state": trial.state.name,
-                "value": trial.value,
-                "datetime_start": trial.datetime_start.isoformat() if trial.datetime_start else None,
-                "datetime_complete": trial.datetime_complete.isoformat() if trial.datetime_complete else None
-            })
-        trials_data.sort(key=lambda x: x["number"], reverse=True)
+        from core_engine.storage.sqlite_conn import get_sqlite_conn
+        conn = get_sqlite_conn(db_path, read_only=True)
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, params, state, score, created_at, updated_at FROM feature_selector_jobs ORDER BY created_at DESC")
+        rows = cursor.fetchall()
+        conn.close()
         
-        try:
-            best_value = study.best_value
-        except ValueError:
-            best_value = None
+        trials_data = []
+        import json
+        for idx, row in enumerate(rows):
+            state_mapping = {
+                "pending": "PENDING",
+                "running": "RUNNING",
+                "completed": "COMPLETE",
+                "failed": "FAIL"
+            }
+            trials_data.append({
+                "number": len(rows) - idx,
+                "id": row[0],
+                "params": row[1],
+                "state": state_mapping.get(row[2], row[2]),
+                "value": row[3],
+                "datetime_start": row[4],
+                "datetime_complete": row[5] if row[2] in ["completed", "failed"] else None
+            })
             
+        best_value = None
+        if rows:
+            completed_scores = [r[3] for r in rows if r[2] == "completed" and r[3] is not None]
+            if completed_scores:
+                best_value = max(completed_scores)
+                
         return {
-            "n_trials": len(study.trials),
+            "n_trials": len(rows),
             "best_value": best_value,
             "trials": trials_data
         }
-    except Exception:
-        return {"n_trials": 0, "best_value": None, "trials": []}
+    except Exception as e:
+        return {"n_trials": 0, "best_value": None, "trials": [], "error": str(e)}
 
 @app.get("/api/feature_selector/versions")
 async def get_feature_versions():
@@ -527,9 +539,57 @@ async def set_active_version(version: str):
 
 @app.post("/api/feature_selector/run")
 async def trigger_feature_selector(background_tasks: BackgroundTasks):
-    from core_engine.feature_selector.optimizer import run_feature_selection_study
-    background_tasks.add_task(run_feature_selection_study, 10)
-    return {"status": "Job triggered"}
+    import json
+    import uuid
+    from datetime import datetime
+    from filelock import FileLock
+    from core_engine.storage.sqlite_conn import get_sqlite_conn
+    db_path = os.path.join(os.path.dirname(__file__), '../data/pipeline_state.db')
+    lock_path = db_path + ".lock"
+    
+    rsi_windows = [7, 14, 21]
+    ema_windows = [20, 50]
+    
+    grid = []
+    for r_w in rsi_windows:
+        for e_w in ema_windows:
+            grid.append({
+                "use_rsi": True,
+                "rsi_window": r_w,
+                "use_ema": True,
+                "ema_window": e_w
+            })
+            
+    with FileLock(lock_path, timeout=30):
+        conn = get_sqlite_conn(db_path)
+        cursor = conn.cursor()
+        
+        cursor.execute("SELECT params, state FROM feature_selector_jobs")
+        existing_rows = cursor.fetchall()
+        
+        existing_combinations = []
+        for r in existing_rows:
+            if r[1] in ["completed", "pending", "running"]:
+                try:
+                    existing_combinations.append(json.loads(r[0]))
+                except:
+                    pass
+                    
+        added = 0
+        for params in grid:
+            if params not in existing_combinations:
+                job_id = str(uuid.uuid4())
+                created_at = datetime.utcnow().isoformat()
+                cursor.execute(
+                    "INSERT INTO feature_selector_jobs (id, params, state, created_at) VALUES (?, ?, ?, ?)",
+                    (job_id, json.dumps(params), "pending", created_at)
+                )
+                added += 1
+                
+        conn.commit()
+        conn.close()
+        
+    return {"status": "Job triggered", "new_jobs_added": added}
 
 @app.get("/api/aggregator/config")
 async def get_aggregator_config():
