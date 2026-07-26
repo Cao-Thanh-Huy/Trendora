@@ -3,7 +3,8 @@ import Card from '../components/Card';
 import StudyProgressCard from '../components/FeatureSelector/StudyProgressCard';
 import FeatureSetTable from '../components/FeatureSelector/FeatureSetTable';
 import VersionHistoryTable from '../components/FeatureSelector/VersionHistoryTable';
-import { Play, Sparkles } from 'lucide-react';
+import { Play, Sparkles, AlertTriangle } from 'lucide-react';
+import { formatMetricKey, formatMetricValue, sortMetrics } from '../utils/formatters';
 
 const API_BASE = 'http://localhost:8000/api';
 
@@ -128,6 +129,26 @@ const FeatureSelector = () => {
                 Created: {new Date(parseInt(activeVersion.version) * 1000).toLocaleString()}
               </div>
             </div>
+
+            {/* Metrics Row */}
+            <div className="mb-4">
+              {!activeVersion.eval_score || Object.keys(activeVersion.eval_score).length === 0 ? (
+                <div className="flex items-center space-x-2 text-yellow-600 dark:text-yellow-500 bg-yellow-50 dark:bg-yellow-900/20 px-3 py-2 rounded-lg border border-yellow-200 dark:border-yellow-800/30 w-max">
+                  <AlertTriangle className="w-4 h-4" />
+                  <span className="text-sm font-medium">No eval score data available</span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-3">
+                  {sortMetrics(activeVersion.eval_score).map(([key, val]) => (
+                    <div key={key} className="flex flex-col bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-1.5 rounded-lg shadow-sm">
+                      <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">{formatMetricKey(key)}</span>
+                      <span className="text-sm font-bold text-slate-700 dark:text-slate-200">{formatMetricValue(val)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <FeatureSetTable features={activeVersion.features} />
           </div>
         ) : (
