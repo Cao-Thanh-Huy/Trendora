@@ -17,6 +17,7 @@ from core_engine.datahub.compute_features import compute_features_m1, compute_la
 from core_engine.predict.predict_service import run_predict
 from core_engine.models.trainer import run_train_all_job, train_all_models
 from core_engine.jobs.weekly_pipeline import run_weekly_pipeline
+from core_engine.trading_engine.execution import execute_open_position, execute_close_position
 from pydantic import BaseModel
 
 
@@ -41,6 +42,14 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 
+def run_close_position_job():
+    try:
+        execute_close_position("BTC-USDT")
+        print("Close position job executed successfully.")
+    except Exception as e:
+        print(f"Close position job failed: {e}", file=sys.stderr)
+        traceback.print_exc(file=sys.stderr)
+
 def run_pipeline_job():
     try:
         ingest_new_candles()
@@ -63,6 +72,23 @@ def run_pipeline_job():
             }
             asyncio.run(manager.broadcast(latest_signal))
             
+            # Execute open position
+            direction_str = str(row[0]).lower()
+            if direction_str in ("1", "1.0"):
+                direction_int = 1
+            elif direction_str in ("-1", "-1.0"):
+                direction_int = -1
+            else:
+                direction_int = 0
+            
+            confidence = float(row[1]) if row[1] is not None else 0.0
+            
+            try:
+                execute_open_position("BTC-USDT", direction_int, confidence)
+                print(f"Open position executed for BTC-USDT: direction={direction_int}, confidence={confidence}")
+            except Exception as ex:
+                print(f"Failed to execute open position: {ex}", file=sys.stderr)
+            
     except Exception as e:
         print(f"Pipeline job failed: {e}", file=sys.stderr)
         traceback.print_exc(file=sys.stderr)
@@ -77,6 +103,7 @@ async def lifespan(app: FastAPI):
         print("Database initialized successfully.")
         
         scheduler.add_job(run_pipeline_job, 'cron', minute=0)
+        scheduler.add_job(run_close_position_job, 'cron', minute=59, second=55)
         scheduler.add_job(run_weekly_pipeline, 'cron', day_of_week='sun', hour=0, minute=0, id="run_weekly_pipeline", replace_existing=True)
         scheduler.start()
         print("Scheduler started.")
@@ -543,4 +570,30 @@ async def get_paper_trades():
     except Exception as e:
         if "no such table" in str(e).lower():
             return {"data": []}
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/execution/current_position")
+async def get_current_position():
+    sqlite_path = os.path.join(os.path.dirname(__file__), '../data/registry.db')
+    try:
+        from contextlib import closing
+        with closing(get_sqlite_conn(sqlite_path, read_only=True)) as conn:
+            cursor = conn.cursor()
+            cursor.execute('''
+                SELECT SUM(CASE WHEN side='BUY' THEN size ELSE -size END) 
+                FROM paper_trades 
+                WHERE symbol='BTC-USDT'
+            ''')
+            row = cursor.fetchone()
+            net_size = row[0] if row and row[0] is not None else 0.0
+            
+            if net_size > 0:
+                return {"position": "LONG", "size": net_size}
+            elif net_size < 0:
+                return {"position": "SHORT", "size": abs(net_size)}
+            else:
+                return {"position": "FLAT", "size": 0.0}
+    except Exception as e:
+        if "no such table" in str(e).lower():
+            return {"position": "FLAT", "size": 0.0}
         raise HTTPException(status_code=500, detail=str(e))
