@@ -10,6 +10,7 @@ import duckdb
 
 from core_engine.storage.init_all_storage import init_db
 from core_engine.storage.duckdb_conn import get_duckdb_conn
+import requests
 from core_engine.storage.sqlite_conn import get_sqlite_conn
 from core_engine.connectors.ingest import ingest_new_candles
 from core_engine.datahub.compute_features import compute_features_m1, compute_labels_m1, compute_experimental_feature
@@ -134,17 +135,16 @@ async def ping():
     return {"status": "connected"}
 
 @app.get("/api/health")
-async def get_health():
+def get_health():
     db_status = "ok"
     try:
-        conn = get_duckdb_conn()
+        conn = get_duckdb_conn(read_only=True)
         conn.execute("SELECT 1")
     except Exception:
         db_status = "error"
         
     okx_status = "ok"
     try:
-        import requests
         # Simple ping to okx
         resp = requests.get("https://www.okx.com/api/v5/public/time", timeout=3)
         if resp.status_code != 200:
