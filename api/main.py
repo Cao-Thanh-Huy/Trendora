@@ -311,6 +311,45 @@ async def get_predictions_history():
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.get("/api/predictions/stats/summary")
+async def get_predictions_stats_summary():
+    from core_engine.models.registry import REGISTRY_DB_PATH
+    try:
+        with get_sqlite_conn(REGISTRY_DB_PATH) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT ps.rolling_accuracy_7d, ps.total_trades, ps.net_profit_after_fee 
+                FROM prediction_stats ps
+                JOIN models m ON ps.model_id = m.id
+                WHERE m.status = 'active'
+                ORDER BY ps.timestamp DESC
+                LIMIT 1
+            """)
+            row = cursor.fetchone()
+            if not row:
+                cursor.execute("""
+                    SELECT rolling_accuracy_7d, total_trades, net_profit_after_fee 
+                    FROM prediction_stats 
+                    ORDER BY rolling_accuracy_7d DESC, timestamp DESC
+                    LIMIT 1
+                """)
+                row = cursor.fetchone()
+                
+            if row:
+                return {
+                    "rolling_accuracy_7d": row[0],
+                    "total_trades": row[1],
+                    "net_profit_after_fee": row[2]
+                }
+            else:
+                return {
+                    "rolling_accuracy_7d": 0,
+                    "total_trades": 0,
+                    "net_profit_after_fee": 0
+                }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @app.post("/api/models/train_all")
 async def trigger_model_train():
     scheduler.add_job(run_train_all_job, 'date')
