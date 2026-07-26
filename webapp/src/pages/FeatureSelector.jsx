@@ -6,6 +6,7 @@ import VersionHistoryTable from '../components/FeatureSelector/VersionHistoryTab
 import LiveTrialsTable from '../components/FeatureSelector/LiveTrialsTable';
 import { Play, Sparkles, AlertTriangle } from 'lucide-react';
 import ConfirmModal from '../components/ConfirmModal';
+import RunStudyModal from '../components/FeatureSelector/RunStudyModal';
 import { formatMetricKey, formatMetricValue, sortMetrics } from '../utils/formatters';
 
 const API_BASE = 'http://localhost:8000/api';
@@ -41,11 +42,15 @@ const FeatureSelector = () => {
     return () => clearInterval(interval);
   }, []);
 
-  const handleRunSelector = async () => {
+  const handleRunSelector = async (params) => {
     setIsRunModalOpen(false);
     setRunning(true);
     try {
-      const res = await fetch(`${API_BASE}/feature_selector/run`, { method: 'POST' });
+      const res = await fetch(`${API_BASE}/feature_selector/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params)
+      });
       if (res.ok) {
         alert("Study started successfully. Check Jobs & Logs for details.");
         fetchData();
@@ -169,14 +174,10 @@ const FeatureSelector = () => {
         <VersionHistoryTable versions={versions} onRollback={handleRollback} />
       </Card>
 
-      <ConfirmModal
+      <RunStudyModal
         isOpen={isRunModalOpen}
-        title="Start Optuna Study"
-        message="Trigger new Optuna study? This might take a while to finish depending on your resources."
-        onConfirm={handleRunSelector}
-        onCancel={() => setIsRunModalOpen(false)}
-        confirmText="Start Study"
-        variant="primary"
+        onClose={() => setIsRunModalOpen(false)}
+        onRun={handleRunSelector}
       />
     </div>
   );

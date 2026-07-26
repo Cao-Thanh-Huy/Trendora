@@ -72,6 +72,14 @@ def init_db():
             updated_at TEXT
         )
     """)
+    pipeline_conn.execute("""
+        CREATE TABLE IF NOT EXISTS feature_performance (
+            feature_name TEXT PRIMARY KEY,
+            avg_score REAL,
+            total_trials INTEGER,
+            last_updated TEXT
+        )
+    """)
     pipeline_conn.commit()
     pipeline_conn.close()
 

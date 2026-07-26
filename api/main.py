@@ -537,28 +537,78 @@ async def set_active_version(version: str):
     except Exception as e:
         return {"status": "error", "message": str(e)}
 
+class FeatureSelectorRunRequest(BaseModel):
+    selected_features: dict
+
+@app.get("/api/feature_selector/available_features")
+async def get_available_features():
+    from core_engine.storage.sqlite_conn import get_sqlite_conn
+    db_path = os.path.join(os.path.dirname(__file__), '../data/pipeline_state.db')
+    
+    # Static definitions
+    features_def = {
+        "base": {"name": "Base Features (OHLCV)", "options": ["open", "high", "low", "close", "volume"], "type": "base"},
+        "rsi": {"name": "Relative Strength Index (RSI)", "options": [7, 14, 21, 28, 30, 42], "type": "indicator"},
+        "ema": {"name": "Exponential Moving Average (EMA)", "options": [9, 12, 20, 26, 50, 100, 200], "type": "indicator"}
+    }
+    
+    try:
+        conn = get_sqlite_conn(db_path, read_only=True)
+        cursor = conn.cursor()
+        cursor.execute("SELECT feature_name, avg_score FROM feature_performance")
+        rows = cursor.fetchall()
+        conn.close()
+        scores_map = {r[0]: r[1] for r in rows}
+    except Exception:
+        scores_map = {}
+        
+    result = []
+    for f_id, f_data in features_def.items():
+        score = scores_map.get(f_id, 0.0)
+        if score >= 0.52:
+            color = "green"
+        elif score >= 0.50:
+            color = "yellow"
+        else:
+            color = "red"
+            
+        result.append({
+            "id": f_id,
+            "name": f_data["name"],
+            "options": f_data["options"],
+            "type": f_data["type"],
+            "score": score,
+            "color": color
+        })
+        
+    result.sort(key=lambda x: x["score"], reverse=True)
+    return {"data": result}
+
 @app.post("/api/feature_selector/run")
-async def trigger_feature_selector(background_tasks: BackgroundTasks):
+async def trigger_feature_selector(request: FeatureSelectorRunRequest, background_tasks: BackgroundTasks):
     import json
     import uuid
     from datetime import datetime
+    import itertools
     from filelock import FileLock
     from core_engine.storage.sqlite_conn import get_sqlite_conn
     db_path = os.path.join(os.path.dirname(__file__), '../data/pipeline_state.db')
     lock_path = db_path + ".lock"
     
-    rsi_windows = [7, 14, 21]
-    ema_windows = [20, 50]
+    valid_features = {k: v for k, v in request.selected_features.items() if isinstance(v, list) and len(v) > 0}
+    
+    if "base" in valid_features:
+        # We don't want itertools.product to expand the base features list.
+        # We want the entire list to be treated as a single parameter choice for the trial.
+        valid_features["base"] = [valid_features["base"]]
+        
+    keys = list(valid_features.keys())
+    values = list(valid_features.values())
     
     grid = []
-    for r_w in rsi_windows:
-        for e_w in ema_windows:
-            grid.append({
-                "use_rsi": True,
-                "rsi_window": r_w,
-                "use_ema": True,
-                "ema_window": e_w
-            })
+    for combination in itertools.product(*values):
+        params = dict(zip(keys, combination))
+        grid.append(params)
             
     with FileLock(lock_path, timeout=30):
         conn = get_sqlite_conn(db_path)
@@ -589,7 +639,7 @@ async def trigger_feature_selector(background_tasks: BackgroundTasks):
         conn.commit()
         conn.close()
         
-    return {"status": "Job triggered", "new_jobs_added": added}
+    return {"status": "Job triggered", "new_jobs_added": added, "grid": grid, "existing": existing_combinations}
 
 @app.get("/api/aggregator/config")
 async def get_aggregator_config():

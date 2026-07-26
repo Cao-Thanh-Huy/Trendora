@@ -17,6 +17,8 @@ def parse_feature_json(feature_list: List[Dict[str, Any]]) -> List[pl.Expr]:
             expr = polars_indicators.pl_macd(**params)
         elif fn == "bb":
             expr = polars_indicators.pl_bollinger_bands(**params)
+        elif fn == "base":
+            expr = pl.col(params.get("column", name))
         else:
             raise ValueError(f"Unknown function: {fn}")
             

@@ -84,16 +84,40 @@ def process_feature_selector_jobs():
 
     try:
         params = json.loads(params_json)
-        use_rsi = params.get("use_rsi", False)
-        rsi_window = params.get("rsi_window")
-        use_ema = params.get("use_ema", False)
-        ema_window = params.get("ema_window")
         
         feature_list = []
-        if use_rsi and rsi_window:
-            feature_list.append({"name": f"rsi_{rsi_window}", "fn": "rsi", "params": {"window": rsi_window}})
-        if use_ema and ema_window:
-            feature_list.append({"name": f"ema_{ema_window}", "fn": "ema", "params": {"fast": 10, "slow": ema_window}})
+        used_features = set()
+        
+        if "use_rsi" in params or "base_features" in params:
+            # Old schema compatibility
+            use_rsi = params.get("use_rsi", False)
+            rsi_window = params.get("rsi_window")
+            use_ema = params.get("use_ema", False)
+            ema_window = params.get("ema_window")
+            base_features = params.get("base_features", [])
+            
+            for bf in base_features:
+                feature_list.append({"name": bf, "fn": "base", "params": {"column": bf}})
+                used_features.add("base")
+                
+            if use_rsi and rsi_window:
+                feature_list.append({"name": f"rsi_{rsi_window}", "fn": "rsi", "params": {"window": rsi_window}})
+                used_features.add("rsi")
+            if use_ema and ema_window:
+                feature_list.append({"name": f"ema_{ema_window}", "fn": "ema", "params": {"fast": 10, "slow": ema_window}})
+                used_features.add("ema")
+        else:
+            # New dynamic schema
+            for feature_name, param_val in params.items():
+                used_features.add(feature_name)
+                if feature_name == "base":
+                    # param_val is a list like ["close", "volume"]
+                    for col in param_val:
+                        feature_list.append({"name": col, "fn": "base", "params": {"column": col}})
+                elif feature_name == "rsi":
+                    feature_list.append({"name": f"rsi_{param_val}", "fn": "rsi", "params": {"window": param_val}})
+                elif feature_name == "ema":
+                    feature_list.append({"name": f"ema_{param_val}", "fn": "ema", "params": {"fast": 10, "slow": param_val}})
             
         if not feature_list:
             score = 0.0
@@ -103,6 +127,19 @@ def process_feature_selector_jobs():
         with FileLock(PIPELINE_DB_LOCK, timeout=30):
             conn = get_sqlite_conn(PIPELINE_DB_PATH)
             conn.execute("UPDATE feature_selector_jobs SET state = 'completed', score = ?, updated_at = ? WHERE id = ?", (score, datetime.utcnow().isoformat(), job_id))
+            
+            # Update feature_performance table
+            cursor = conn.cursor()
+            for feat in used_features:
+                cursor.execute("SELECT avg_score, total_trials FROM feature_performance WHERE feature_name = ?", (feat,))
+                row = cursor.fetchone()
+                if row:
+                    old_avg, total_trials = row
+                    new_avg = ((old_avg * total_trials) + score) / (total_trials + 1)
+                    cursor.execute("UPDATE feature_performance SET avg_score = ?, total_trials = ?, last_updated = ? WHERE feature_name = ?", (new_avg, total_trials + 1, datetime.utcnow().isoformat(), feat))
+                else:
+                    cursor.execute("INSERT INTO feature_performance (feature_name, avg_score, total_trials, last_updated) VALUES (?, ?, ?, ?)", (feat, score, 1, datetime.utcnow().isoformat()))
+                    
             conn.commit()
             conn.close()
             
