@@ -490,6 +490,7 @@ async def get_feature_versions():
             versions.append({
                 "version": str(fs.version),
                 "features": [f.model_dump() for f in fs.features],
+                "eval_score": fs.eval_score,
                 "is_active": fs.is_active,
                 "timestamp": fs.created_at
             })
