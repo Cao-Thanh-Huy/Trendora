@@ -268,16 +268,15 @@ async def get_models():
 async def get_model_stats(model_id: str):
     from core_engine.models.registry import REGISTRY_DB_PATH
     try:
-        conn = get_sqlite_conn(REGISTRY_DB_PATH)
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT model_id, timestamp, rolling_accuracy_7d, total_trades, net_profit_after_fee 
-            FROM prediction_stats 
-            WHERE model_id = ? 
-            ORDER BY timestamp DESC
-        """, (model_id,))
-        rows = cursor.fetchall()
-        conn.close()
+        with get_sqlite_conn(REGISTRY_DB_PATH) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT model_id, timestamp, rolling_accuracy_7d, total_trades, net_profit_after_fee 
+                FROM prediction_stats 
+                WHERE model_id = ? 
+                ORDER BY timestamp DESC
+            """, (model_id,))
+            rows = cursor.fetchall()
         stats = []
         for r in rows:
             stats.append({
@@ -316,26 +315,25 @@ async def get_predictions_history():
 async def get_predictions_stats_summary():
     from core_engine.models.registry import REGISTRY_DB_PATH
     try:
-        conn = get_sqlite_conn(REGISTRY_DB_PATH)
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT ps.rolling_accuracy_7d, ps.total_trades, ps.net_profit_after_fee 
-            FROM prediction_stats ps
-            JOIN models m ON ps.model_id = m.id
-            WHERE m.status = 'active'
-            ORDER BY ps.timestamp DESC
-            LIMIT 1
-        """)
-        row = cursor.fetchone()
-        if not row:
+        with get_sqlite_conn(REGISTRY_DB_PATH) as conn:
+            cursor = conn.cursor()
             cursor.execute("""
-                SELECT rolling_accuracy_7d, total_trades, net_profit_after_fee 
-                FROM prediction_stats 
-                ORDER BY rolling_accuracy_7d DESC, timestamp DESC
+                SELECT ps.rolling_accuracy_7d, ps.total_trades, ps.net_profit_after_fee 
+                FROM prediction_stats ps
+                JOIN models m ON ps.model_id = m.id
+                WHERE m.status = 'active'
+                ORDER BY ps.timestamp DESC
                 LIMIT 1
             """)
             row = cursor.fetchone()
-        conn.close()
+            if not row:
+                cursor.execute("""
+                    SELECT rolling_accuracy_7d, total_trades, net_profit_after_fee 
+                    FROM prediction_stats 
+                    ORDER BY rolling_accuracy_7d DESC, timestamp DESC
+                    LIMIT 1
+                """)
+                row = cursor.fetchone()
                 
             if row:
                 return {
