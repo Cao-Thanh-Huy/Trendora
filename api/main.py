@@ -139,7 +139,10 @@ def get_health():
     db_status = "ok"
     try:
         conn = get_duckdb_conn(read_only=True)
-        conn.execute("SELECT 1")
+        try:
+            conn.execute("SELECT 1")
+        finally:
+            conn.close()
     except Exception:
         db_status = "error"
         
