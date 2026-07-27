@@ -62,8 +62,20 @@ def init_db():
         )
     """)
     pipeline_conn.execute("""
+        CREATE TABLE IF NOT EXISTS feature_selector_studies (
+            id TEXT PRIMARY KEY,
+            status TEXT,
+            total_trials INTEGER,
+            completed_trials INTEGER,
+            failed_trials INTEGER,
+            created_at TEXT,
+            updated_at TEXT
+        )
+    """)
+    pipeline_conn.execute("""
         CREATE TABLE IF NOT EXISTS feature_selector_jobs (
             id TEXT PRIMARY KEY,
+            study_id TEXT,
             params TEXT,
             state TEXT,
             score REAL,

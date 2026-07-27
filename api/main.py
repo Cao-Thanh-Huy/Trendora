@@ -466,49 +466,125 @@ async def get_metrics_comparison():
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.get("/api/feature_selector/study_progress")
-async def get_study_progress():
+@app.get("/api/feature_selector/studies")
+async def get_studies():
     db_path = os.path.join(os.path.dirname(__file__), '../data/pipeline_state.db')
     try:
         from core_engine.storage.sqlite_conn import get_sqlite_conn
         conn = get_sqlite_conn(db_path, read_only=True)
         cursor = conn.cursor()
-        cursor.execute("SELECT id, params, state, score, created_at, updated_at FROM feature_selector_jobs ORDER BY created_at DESC")
+        cursor.execute("SELECT id, status, total_trials, completed_trials, failed_trials, created_at, updated_at FROM feature_selector_studies ORDER BY created_at DESC")
         rows = cursor.fetchall()
         conn.close()
         
-        trials_data = []
+        studies = []
+        for r in rows:
+            studies.append({
+                "id": r[0],
+                "status": r[1],
+                "total_trials": r[2],
+                "completed_trials": r[3],
+                "failed_trials": r[4],
+                "created_at": r[5],
+                "updated_at": r[6]
+            })
+        return {"data": studies}
+    except Exception as e:
+        return {"data": [], "error": str(e)}
+
+@app.get("/api/feature_selector/studies/{study_id}")
+async def get_study_details(study_id: str):
+    db_path = os.path.join(os.path.dirname(__file__), '../data/pipeline_state.db')
+    try:
+        from core_engine.storage.sqlite_conn import get_sqlite_conn
+        conn = get_sqlite_conn(db_path, read_only=True)
+        cursor = conn.cursor()
+        
+        cursor.execute("SELECT id, status, total_trials, completed_trials, failed_trials, created_at, updated_at FROM feature_selector_studies WHERE id = ?", (study_id,))
+        study_row = cursor.fetchone()
+        if not study_row:
+            conn.close()
+            from fastapi import HTTPException
+            raise HTTPException(status_code=404, detail="Study not found")
+            
+        study_info = {
+            "id": study_row[0],
+            "status": study_row[1],
+            "total_trials": study_row[2],
+            "completed_trials": study_row[3],
+            "failed_trials": study_row[4],
+            "created_at": study_row[5],
+            "updated_at": study_row[6]
+        }
+        
+        cursor.execute("SELECT id, params, state, score, error_msg, created_at, updated_at FROM feature_selector_jobs WHERE study_id = ? ORDER BY created_at ASC", (study_id,))
+        job_rows = cursor.fetchall()
+        conn.close()
+        
+        trials = []
         import json
-        for idx, row in enumerate(rows):
-            state_mapping = {
-                "pending": "PENDING",
-                "running": "RUNNING",
-                "completed": "COMPLETE",
-                "failed": "FAIL"
-            }
-            trials_data.append({
-                "number": len(rows) - idx,
-                "id": row[0],
-                "params": row[1],
-                "state": state_mapping.get(row[2], row[2]),
-                "value": row[3],
-                "datetime_start": row[4],
-                "datetime_complete": row[5] if row[2] in ["completed", "failed"] else None
+        for idx, r in enumerate(job_rows):
+            trials.append({
+                "number": idx + 1,
+                "id": r[0],
+                "params": r[1],
+                "state": r[2],
+                "score": r[3],
+                "error_msg": r[4],
+                "created_at": r[5],
+                "updated_at": r[6]
             })
             
-        best_value = None
-        if rows:
-            completed_scores = [r[3] for r in rows if r[2] == "completed" and r[3] is not None]
-            if completed_scores:
-                best_value = max(completed_scores)
-                
-        return {
-            "n_trials": len(rows),
-            "best_value": best_value,
-            "trials": trials_data
-        }
+        study_info["trials"] = trials
+        return study_info
+    except HTTPException:
+        raise
     except Exception as e:
-        return {"n_trials": 0, "best_value": None, "trials": [], "error": str(e)}
+        from fastapi import HTTPException
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/feature_selector/studies/{study_id}/cancel")
+async def cancel_study(study_id: str):
+    db_path = os.path.join(os.path.dirname(__file__), '../data/pipeline_state.db')
+    lock_path = db_path + ".lock"
+    from filelock import FileLock
+    from core_engine.storage.sqlite_conn import get_sqlite_conn
+    from datetime import datetime
+    try:
+        with FileLock(lock_path, timeout=30):
+            conn = get_sqlite_conn(db_path)
+            now = datetime.utcnow().isoformat()
+            
+            cursor = conn.cursor()
+            cursor.execute("SELECT COUNT(*) FROM feature_selector_jobs WHERE study_id = ? AND state = 'pending'", (study_id,))
+            cancelled_count = cursor.fetchone()[0]
+            
+            conn.execute("UPDATE feature_selector_jobs SET state = 'cancelled', updated_at = ? WHERE study_id = ? AND state = 'pending'", (now, study_id))
+            conn.execute("UPDATE feature_selector_studies SET status = 'cancelled', failed_trials = failed_trials + ?, updated_at = ? WHERE id = ? AND status = 'running'", (cancelled_count, now, study_id))
+            conn.commit()
+            conn.close()
+        return {"status": "success"}
+    except Exception as e:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.delete("/api/feature_selector/studies/{study_id}")
+async def delete_study(study_id: str):
+    db_path = os.path.join(os.path.dirname(__file__), '../data/pipeline_state.db')
+    lock_path = db_path + ".lock"
+    from filelock import FileLock
+    from core_engine.storage.sqlite_conn import get_sqlite_conn
+    try:
+        with FileLock(lock_path, timeout=30):
+            conn = get_sqlite_conn(db_path)
+            conn.execute("DELETE FROM feature_selector_jobs WHERE study_id = ?", (study_id,))
+            conn.execute("DELETE FROM feature_selector_studies WHERE id = ?", (study_id,))
+            conn.commit()
+            conn.close()
+        return {"status": "success"}
+    except Exception as e:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/feature_selector/versions")
 async def get_feature_versions():
@@ -543,22 +619,61 @@ class FeatureSelectorRunRequest(BaseModel):
 @app.get("/api/feature_selector/available_features")
 async def get_available_features():
     from core_engine.storage.sqlite_conn import get_sqlite_conn
+    from filelock import FileLock
     db_path = os.path.join(os.path.dirname(__file__), '../data/pipeline_state.db')
+    lock_path = db_path + ".lock"
     
     # Static definitions
     features_def = {
-        "base": {"name": "Base Features (OHLCV)", "options": ["open", "high", "low", "close", "volume"], "type": "base"},
-        "rsi": {"name": "Relative Strength Index (RSI)", "options": [7, 14, 21, 28, 30, 42], "type": "indicator"},
-        "ema": {"name": "Exponential Moving Average (EMA)", "options": [9, 12, 20, 26, 50, 100, 200], "type": "indicator"}
+        "open": {"name": "Open Price", "type": "base", "default_value": None},
+        "high": {"name": "High Price", "type": "base", "default_value": None},
+        "low": {"name": "Low Price", "type": "base", "default_value": None},
+        "close": {"name": "Close Price", "type": "base", "default_value": None},
+        "volume": {"name": "Volume", "type": "base", "default_value": None},
+        "rsi": {"name": "Relative Strength Index (RSI)", "type": "indicator", "param_schema": ["window"], "default_value": "14"},
+        "ema": {"name": "Exponential Moving Average (EMA)", "type": "indicator", "param_schema": ["window"], "default_value": "20"},
+        "macd": {"name": "Moving Average Convergence Divergence (MACD)", "type": "indicator", "param_schema": ["fast", "slow", "signal"], "default_value": "12,26,9"},
+        "bb": {"name": "Bollinger Bands (BB)", "type": "indicator", "param_schema": ["window", "num_std"], "default_value": "20,2.0"}
     }
     
     try:
-        conn = get_sqlite_conn(db_path, read_only=True)
-        cursor = conn.cursor()
-        cursor.execute("SELECT feature_name, avg_score FROM feature_performance")
-        rows = cursor.fetchall()
-        conn.close()
-        scores_map = {r[0]: r[1] for r in rows}
+        import json
+        with FileLock(lock_path, timeout=30):
+            conn = get_sqlite_conn(db_path, read_only=True)
+            cursor = conn.cursor()
+            
+            # Fetch scores
+            cursor.execute("SELECT feature_name, avg_score FROM feature_performance")
+            rows = cursor.fetchall()
+            scores_map = {r[0]: r[1] for r in rows}
+            
+            # Fetch best configs
+            cursor.execute("SELECT params, score FROM feature_selector_jobs WHERE state = 'completed' AND score IS NOT NULL ORDER BY score DESC")
+            job_rows = cursor.fetchall()
+            conn.close()
+            
+            best_params = {}
+            for row in job_rows:
+                try:
+                    params = json.loads(row[0])
+                    for k, v in params.items():
+                        if k not in best_params:
+                            best_params[k] = v
+                except:
+                    pass
+                    
+            for k in ["rsi", "ema", "macd", "bb"]:
+                if k in best_params:
+                    val = best_params[k]
+                    if isinstance(val, dict):
+                        schema = features_def[k]["param_schema"]
+                        val_str = ",".join(str(val.get(s, "")) for s in schema)
+                        features_def[k]["default_value"] = val_str
+                    elif isinstance(val, list):
+                        features_def[k]["default_value"] = ",".join(str(v) for v in val)
+                    else:
+                        features_def[k]["default_value"] = str(val)
+
     except Exception:
         scores_map = {}
         
@@ -572,16 +687,24 @@ async def get_available_features():
         else:
             color = "red"
             
-        result.append({
+        feat_obj = {
             "id": f_id,
             "name": f_data["name"],
-            "options": f_data["options"],
             "type": f_data["type"],
             "score": score,
-            "color": color
-        })
+            "color": color,
+            "default_value": f_data.get("default_value")
+        }
+        if "param_schema" in f_data:
+            feat_obj["param_schema"] = f_data["param_schema"]
+            
+        result.append(feat_obj)
         
     result.sort(key=lambda x: x["score"], reverse=True)
+    
+    for i, item in enumerate(result):
+        item["is_top_3"] = (i < 3)
+        
     return {"data": result}
 
 @app.post("/api/feature_selector/run")
@@ -596,50 +719,42 @@ async def trigger_feature_selector(request: FeatureSelectorRunRequest, backgroun
     lock_path = db_path + ".lock"
     
     valid_features = {k: v for k, v in request.selected_features.items() if isinstance(v, list) and len(v) > 0}
-    
-    if "base" in valid_features:
-        # We don't want itertools.product to expand the base features list.
-        # We want the entire list to be treated as a single parameter choice for the trial.
-        valid_features["base"] = [valid_features["base"]]
         
     keys = list(valid_features.keys())
     values = list(valid_features.values())
     
     grid = []
-    for combination in itertools.product(*values):
-        params = dict(zip(keys, combination))
-        grid.append(params)
+    for r in range(1, len(keys) + 1):
+        for subset_indices in itertools.combinations(range(len(keys)), r):
+            subset_keys = [keys[i] for i in subset_indices]
+            subset_values = [values[i] for i in subset_indices]
+            for combination in itertools.product(*subset_values):
+                params = dict(zip(subset_keys, combination))
+                grid.append(params)
+        
+    study_id = str(uuid.uuid4())
+    created_at = datetime.utcnow().isoformat()
             
     with FileLock(lock_path, timeout=30):
         conn = get_sqlite_conn(db_path)
         cursor = conn.cursor()
         
-        cursor.execute("SELECT params, state FROM feature_selector_jobs")
-        existing_rows = cursor.fetchall()
+        cursor.execute(
+            "INSERT INTO feature_selector_studies (id, status, total_trials, completed_trials, failed_trials, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (study_id, "running", len(grid), 0, 0, created_at, created_at)
+        )
         
-        existing_combinations = []
-        for r in existing_rows:
-            if r[1] in ["completed", "pending", "running"]:
-                try:
-                    existing_combinations.append(json.loads(r[0]))
-                except:
-                    pass
-                    
-        added = 0
         for params in grid:
-            if params not in existing_combinations:
-                job_id = str(uuid.uuid4())
-                created_at = datetime.utcnow().isoformat()
-                cursor.execute(
-                    "INSERT INTO feature_selector_jobs (id, params, state, created_at) VALUES (?, ?, ?, ?)",
-                    (job_id, json.dumps(params), "pending", created_at)
-                )
-                added += 1
+            job_id = str(uuid.uuid4())
+            cursor.execute(
+                "INSERT INTO feature_selector_jobs (id, study_id, params, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (job_id, study_id, json.dumps(params), "pending", created_at, created_at)
+            )
                 
         conn.commit()
         conn.close()
         
-    return {"status": "Job triggered", "new_jobs_added": added, "grid": grid, "existing": existing_combinations}
+    return {"status": "Job triggered", "study_id": study_id, "total_trials": len(grid)}
 
 @app.get("/api/aggregator/config")
 async def get_aggregator_config():
