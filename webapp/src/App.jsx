@@ -5,6 +5,7 @@ import Sidebar from './components/Sidebar';
 import Dashboard from './pages/Dashboard';
 import DataHub from './pages/DataHub';
 import FeatureSelector from './pages/FeatureSelector';
+import StudyDetails from './pages/StudyDetails';
 import Models from './pages/Models';
 import ModelDetail from './pages/ModelDetail';
 import ModelMetrics from './pages/ModelMetrics';
@@ -24,6 +25,7 @@ function App() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/datahub" element={<DataHub />} />
             <Route path="/feature-selector" element={<FeatureSelector />} />
+            <Route path="/feature-selector/study/:id" element={<StudyDetails />} />
             <Route path="/models" element={<Models />} />
             <Route path="/models/:algorithmId" element={<ModelDetail />} />
             <Route path="/model-metrics" element={<ModelMetrics />} />
