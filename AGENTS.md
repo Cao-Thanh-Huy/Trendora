@@ -94,6 +94,10 @@
 - **Tuyệt đối không dùng cờ `--reload`** khi chạy `uvicorn` (hay bất kỳ tool hot-reload nào) qua terminal ngầm của Agent trên Windows — cơ chế này phát `CTRL_C_EVENT` cho toàn Process Group, dễ làm crash session Agent.
 - Chạy chuẩn: `uvicorn api.main:app` (không `--reload`) khi Agent tự khởi chạy để test. Nếu cần hot-reload để dev, chủ dự án tự chạy ở cửa sổ CMD/PowerShell riêng, ngoài phạm vi Agent.
 
+## 14. Ngôn ngữ giao tiếp
+- **Bắt buộc luôn sử dụng Tiếng Việt** trong mọi giao tiếp, thảo luận, giải thích, và khi đặt câu hỏi với người dùng.
+- Trừ khi phải trích dẫn code, log lỗi, hoặc các keyword chuyên ngành không thể dịch, toàn bộ nội dung trò chuyện phải bằng Tiếng Việt.
+
 ---
 
 ## Bảng tham chiếu nhanh (map rule → file trong `docs/`)
